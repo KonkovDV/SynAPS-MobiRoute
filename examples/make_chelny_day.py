@@ -1,7 +1,7 @@
 """Write ``chelny-day.geo.json``: a synthetic delivery day in Naberezhnye Chelny.
 
 Every place is a random point inside the city's rough bounding box; the
-names say "условн." (conventional) on purpose. Nothing here describes a real
+names say "условн." (notional) on purpose. Nothing here describes a real
 company, its customers or its orders. The day: one warehouse, three
 suppliers, 45 orders (deliveries from the warehouse and supplier-to-customer
 transfers) in morning, midday and afternoon slots; own and hired vans and

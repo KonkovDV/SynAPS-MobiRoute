@@ -24,27 +24,27 @@ python -m maturin develop --release --manifest-path native/mobiroute_native/Carg
 Every step started from a profile (`cProfile`, sorted by own time), not from a
 guess.
 
-1. **Pure Python, PDPTW.** `_pair_candidates` (the pickup/delivery scan) and
+1. Pure Python, PDPTW. `_pair_candidates` (the pickup/delivery scan) and
    route-state rebuilds took most of the time: about 2 ms per ALNS iteration on
    100-customer instances. Acceptable for a reference, not for production.
-2. **Pure Python, DARP.** 94% of the time went into exact ride-limit checks,
+2. Pure Python, DARP. 94% of the time went into exact ride-limit checks,
    and a third of that was allocating 1.75 M labelled arc objects. A flat
    three-list Bellman-Ford (`insertion.exact_feasible`) cut an iteration from
    15.6 to 9.1 ms with the same answers (checked against the labelled version
    on 720 random sequences).
-3. **Rust repair.** The whole regret-k repair moved to `VrpKernel` — one call
+3. Rust repair. The whole regret-k repair moved to `VrpKernel` — one call
    per ALNS iteration instead of thousands of evaluations from Python. Every
    floating-point expression keeps the Python evaluation order, ties break the
    same way and the noise comes from the same SplitMix64 stream, so the two
    backends return identical plans.
-4. **The next bottleneck was in Python.** With repair in Rust, Shaw removal
+4. The next bottleneck was in Python. With repair in Rust, Shaw removal
    dominated: it re-sorted all orders by relatedness for every removed order.
    Relatedness is static, so each order's ranked neighbour list is computed
    once and cached: R101 went from 0.59 to 0.32 ms per iteration.
-5. **Guided ejection.** One ejection step made about 200 Python→Rust calls
+5. Guided ejection. One ejection step made about 200 Python→Rust calls
    (1.1 ms). The whole scan moved into `VrpKernel.eject_insert`: one call per
    step, same choice as the Python reference.
-6. **A thousand customers.** On X-n1001-k43 (60 s, one thread) the profile
+6. A thousand customers. On X-n1001-k43 (60 s, one thread) the profile
    showed full scans everywhere: worst removal over every stop, local search
    over every route, Shaw removal and served-request lookups over all orders.
    From 400 requests the search now works on granular neighbourhoods (removal
@@ -55,7 +55,7 @@ guess.
    to 3.4%. Instances under 400 requests keep their full scans, so their
    published trajectories do not change.
 
-7. **Rush hours and split breaks.** Until 0.5 an instance with a speed
+7. Rush hours and split breaks. Until 0.5 an instance with a speed
    profile or a split break fell back to Python. The profile of a cargo day
    with rush hours put 80% of the time in `traffic.arrive`,
    `traffic.candidates` and `traffic.forward`; a store day with split breaks
@@ -63,9 +63,9 @@ guess.
    profile and split: `arrive` and `depart_by` of the Ichoua–Gendreau–Potvin
    model (`partition_point` in place of `bisect`), the forward and backward
    passes, the insertion scan and the exact checks, in the Python order of
-   operations. 300 iterations: 3.66 → 0.57 s with rush hours, 1.26 → 0.24 s
-   with split breaks, identical plans.
-8. **Unwinding without paying for it.** The release profile used
+   operations. Over 300 iterations the time fell from 3.66 to 0.57 s with rush
+   hours and from 1.26 to 0.24 s with split breaks, and the plans are identical.
+8. Unwinding without paying for it. The release profile used
    `panic = "abort"`: a kernel bug would have killed the Python process
    that hosts it, a web worker for instance. With `unwind` PyO3 turns a
    panic into a Python exception, but the DARP case lost about 9%: the
@@ -81,7 +81,7 @@ Current cost per iteration ([benchmarks/vrp-speed.md](benchmarks/vrp-speed.md),
 on a cargo day with rush hours and 5.5× on a store day with split breaks,
 with identical plans. On the 8-type cargo day it is 5.4×: there the operators
 that still run in Python (vehicle-type assignment, route merges) are the next
-bottleneck, the obvious next candidates for the kernel. On R101 the local
+bottleneck and the first candidates for the kernel. On R101 the local
 search, also Python, costs about 10% of an iteration. The ratios move with
 the machine: the table was rerun for 0.6 on a faster one, where the Python
 side gained more than the Rust side.
@@ -109,8 +109,8 @@ one 64-byte row, because scoring reads one trip at a time.
 * Splitting fleet scoring into "empty vehicles first, then loaded vehicles
   under a duration cap" made one rayon call into several and lost about 1 s
   on `stress_200`.
-* GPU: the paratransit matrix is 13×13 and the insertion test is sequential and
-  branchy; transfer and launch costs would dominate. GPU VRP solvers win by
+* A GPU would not pay off: the paratransit matrix is 13×13, the insertion test
+  is sequential and branchy, and transfer and launch costs would dominate. GPU VRP solvers win by
   evaluating many independent neighbourhood moves at once, which is a
   different algorithm.
 

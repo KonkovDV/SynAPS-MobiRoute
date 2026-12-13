@@ -25,7 +25,7 @@ days. The general cargo and passenger engine is in `mobiroute.vrp`
 | Quota | remaining entitlement in the policy's debit basis | `quota_minutes_remaining` |
 | Links | `same_vehicle_as`, `insert_immediately_after`; all-or-none groups | linked-trip fields |
 
-Pickup floor. With alight floor `a = max(0, appt - 30)`, ride cap
+The pickup has a floor. With alight floor `a = max(0, appt - 30)`, ride cap
 `L = min(max_ride, detour cap)` and curb service `s = max(board, 5)`, every
 feasible schedule starts the pickup at or after `max(earliest, a - L - s)`
 (Dumas, Desrosiers & Soumis 1991). Search, Python oracle and verifier share
@@ -75,7 +75,7 @@ vehicle or driver dropping out.
 * Frozen trips (already promised) keep vehicle, driver and pickup/dropoff
   clocks; an insertion that would move them is refused.
 * Every result is re-verified against the updated problem.
-* Identity: only `finalize_result` publishes `input_hash`; every solver that
+* Only `finalize_result` publishes `input_hash`; every solver that
   republishes a plan (RHC, ALNS, repair, fallback, manual override) signs its
   own `config_hash` and `plan_id`; a baseline without a plan id is referenced
   as `unsigned:<content hash>`.

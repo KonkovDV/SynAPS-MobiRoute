@@ -123,7 +123,7 @@ next. A short reading for someone outside the field is
   available there.
 * Deterministic CP-SAT runs (the default of `--solver exact`) fix the batch
   size of the interleaved search and prove fewer optima in a given time than
-  the same search with the batch size left to OR-Tools: on the study above 1
+  the same search with the batch size left to OR-Tools: in the warm-start study 1
   cold and 2 warm runs of 20 end with a proof, against 5 of 20 in the 0.6.1
   run without a fixed batch size. That variant does not repeat itself (2 of 8
   identical runs differed), so reproducibility wins.
