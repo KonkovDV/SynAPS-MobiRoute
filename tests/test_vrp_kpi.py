@@ -147,7 +147,9 @@ def test_cli_writes_indicators_and_uses_the_whole_time_budget(
     assert kpi["distance_km"] == pytest.approx(report["distance"], abs=1e-3)
     assert 0.0 < kpi["empty_km"] < kpi["distance_km"]
     assert (out / "kpi.md").read_text(encoding="utf-8").startswith("# Показатели работы парка")
-    assert "empty km" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "план выполним; обслужено 45 из 45" in printed and "ALNS, 200 итераций" in printed
+    assert "порожний пробег" in printed and "коэффициент использования пробега" in printed
 
     # --time-limit alone lifts the iteration cap; --iterations still sets one.
     import mobiroute.vrp.alns as alns_module

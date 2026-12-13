@@ -126,6 +126,9 @@
   away uncommitted edits.
 
 ### Changed
+- `vrp-solve` prints its summary in the language of `--lang`, Russian by
+  default, as `vrp-verify` does: the verdict, the method, the empty
+  kilometres and mileage utilisation, and the mandatory orders left out.
 - Formulas are written in the forms GitHub renders: `` $`…`$ `` inline, and
   display formulas in blocks fenced as ```` ```math ````.
 - Docs: the rest rule in the formulation says that the model allows one rest

@@ -464,8 +464,8 @@ def test_the_cli_fails_when_a_mandatory_order_is_left_out(
     assert report["feasible"] is True and report["complete"] is False
     assert report["unassigned"]
     printed = capsys.readouterr().out
-    assert "mandatory orders left out: T000, D001, D002, D003" in printed
-    assert "no vehicle type can carry" not in printed  # every order of the day fits a type
+    assert "обязательные заказы без машины: T000, D001, D002, D003" in printed
+    assert "ни один тип машины" not in printed  # every order of the day fits a type
 
 
 @pytest.mark.parametrize(
