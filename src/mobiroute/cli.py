@@ -56,6 +56,17 @@ def _seed(text: str) -> int:
     return value
 
 
+def _port(text: str) -> int:
+    """A TCP port: 0 (any free port) to 65535."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if not 0 <= value <= 65535:
+        raise argparse.ArgumentTypeError(f"must be from 0 to 65535, got {value}")
+    return value
+
+
 def _add_vrp_source(parser: argparse.ArgumentParser) -> None:
     """Where a rich-VRP day comes from: a file, a generator or coordinates."""
     src = parser.add_mutually_exclusive_group(required=True)
@@ -268,6 +279,33 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--exact-cap", type=int, default=30, help="the exact method skips larger days")
     cp.add_argument("--lang", choices=["ru", "en"], default="ru", help="language of the report")
     cp.add_argument("--out-dir", type=Path, required=True)
+
+    sv = sub.add_parser(
+        "serve",
+        help="HTTP JSON service: GET /healthz, POST /v1/solve, POST /v1/verify",
+        epilog="Standard library only, no outbound calls, no authentication (the gateway "
+        "in front of it authenticates). SIGTERM stops it after the requests in "
+        "progress finish. Described in docs/service.md",
+    )
+    sv.add_argument(
+        "--host", default="127.0.0.1", help="address to listen on (0.0.0.0 in a container)"
+    )
+    sv.add_argument("--port", type=_port, default=8080, help="0 takes any free port")
+    sv.add_argument(
+        "--max-body", type=int, default=4_000_000, help="largest request body, in bytes"
+    )
+    sv.add_argument(
+        "--max-time-limit",
+        type=float,
+        default=60.0,
+        help="most seconds a solve may ask for; a request without a time limit gets it",
+    )
+    sv.add_argument(
+        "--max-solves",
+        type=int,
+        default=4,
+        help="solves at once, best set to the CPU limit; one more is answered 503 BUSY",
+    )
 
     rt = sub.add_parser(
         "vrp-dispatch", help="Replay a day of live orders through a dispatch policy"
@@ -560,6 +598,18 @@ def _dispatch(args: argparse.Namespace) -> int:
 
     if args.cmd == "vrp-compare":
         return _vrp_compare(args)
+
+    if args.cmd == "serve":
+        from mobiroute.service import serve
+
+        serve(
+            args.host,
+            args.port,
+            max_body=args.max_body,
+            max_time_limit=args.max_time_limit,
+            max_solves=args.max_solves,
+        )
+        return 0
 
     return 1
 

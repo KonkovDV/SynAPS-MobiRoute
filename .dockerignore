@@ -1,0 +1,13 @@
+# The image is built from these files alone; anything else (benchmarks,
+# tests, local virtualenvs, build output) stays out of the build context.
+*
+!LICENSE
+!README.md
+!pyproject.toml
+!src/
+!native/mobiroute_native/
+
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+native/mobiroute_native/target
