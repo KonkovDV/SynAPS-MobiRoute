@@ -1,1 +1,6 @@
 benchmark/instances/** -text
+
+# Written by the scripts in benchmark/; diffs collapse in review and the files
+# stay out of the language statistics.
+docs/benchmarks/** linguist-generated
+site/data/** linguist-generated
