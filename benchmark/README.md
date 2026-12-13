@@ -11,6 +11,8 @@ table to `docs/benchmarks/`. Rules: [docs/benchmark-protocol.md](../docs/benchma
 | `ortools_vs_alns.py` | OR-Tools Routing (PCI + GLS) against ALNS at equal wall clock | `docs/benchmarks/ortools-vs-alns.md` |
 | `solvers_study.py` | ALNS against PyVRP, VROOM and jsprit on Solomon and on 1000-customer instances, equal time, one thread | `docs/benchmarks/solvers.md` |
 | `realtime_dispatch.py` | live dispatch policies on shuttle and plant days | `docs/benchmarks/realtime-dispatch.md` |
+| `plan_ahead.py` | plant shifts with moves known 15–120 min ahead or in the morning, and the smallest fleet that serves as many moves | `docs/benchmarks/plan-ahead.md` |
+| `effect.py` | the plan-ahead results scaled to a plant fleet in rubles, from public unit costs (a model, not an operator's data) | standard output |
 | `measure_vrp_speed.py` | cost of an ALNS iteration, Python reference vs Rust kernel | `docs/benchmarks/vrp-speed.md` |
 | `profile_vrp.py` | `cProfile` ranking by own time of one ALNS run on both backends | `docs/benchmarks/vrp-profile.md` |
 | `fuzz_differential.py` | Rust kernel vs Python reference, shortest shift vs enumeration, verifier vs arbitrary plans, ALNS on both kernels; exits 1 on any difference | standard output |
@@ -31,6 +33,8 @@ python benchmark/vrp_benchmark.py --iterations 30000 --cordeau-iterations 10000 
 python benchmark/exact_vs_alns.py --instances 40
 python benchmark/ortools_vs_alns.py --time-limit 10
 python benchmark/realtime_dispatch.py --with-ortools
+python benchmark/plan_ahead.py
+python benchmark/effect.py --vehicles 150
 python benchmark/measure_vrp_speed.py
 python benchmark/profile_vrp.py
 python benchmark/fuzz_differential.py 4000

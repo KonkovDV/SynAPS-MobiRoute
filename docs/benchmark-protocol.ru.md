@@ -43,6 +43,8 @@
 | OR-Tools Routing против ALNS при равном времени | `python benchmark/ortools_vs_alns.py --time-limit 10` | [benchmarks/ortools-vs-alns.md](benchmarks/ortools-vs-alns.md) |
 | ALNS, PyVRP, VROOM и jsprit при равном времени | `python benchmark/solvers_study.py` (нужны `pyvrp`, `pyvroom`, JDK и Maven; подробности в скрипте) | [benchmarks/solvers.md](benchmarks/solvers.md) |
 | Политики диспетчеризации по ходу дня | `python benchmark/realtime_dispatch.py --with-ortools` | [benchmarks/realtime-dispatch.md](benchmarks/realtime-dispatch.md) |
+| Ранняя подача заявок на заводских сменах; наименьший парк | `python benchmark/plan_ahead.py` | [benchmarks/plan-ahead.md](benchmarks/plan-ahead.md) |
+| Те же результаты в рублях для парка завода (модель на открытых ценах) | `python benchmark/effect.py --vehicles 150` | стандартный вывод; приведён в [kamaz.md](kamaz.md#эффект-в-рублях) |
 | Python против ядра на Rust | `python benchmark/measure_vrp_speed.py` | [benchmarks/vrp-speed.md](benchmarks/vrp-speed.md) |
 | На что прогон ALNS тратит время (`cProfile`) | `python benchmark/profile_vrp.py` | [benchmarks/vrp-profile.md](benchmarks/vrp-profile.md) |
 | Решатели на a2-16 (CP-SAT, MIP, граница LP) | `python benchmark/solver_lab.py` | [benchmarks/solver-lab-a2-16.md](benchmarks/solver-lab-a2-16.md) |

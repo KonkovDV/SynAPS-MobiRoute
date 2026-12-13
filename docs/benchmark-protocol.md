@@ -38,6 +38,8 @@ Rules every number in this repository follows.
 | OR-Tools Routing vs ALNS, equal time | `python benchmark/ortools_vs_alns.py --time-limit 10` | [benchmarks/ortools-vs-alns.md](benchmarks/ortools-vs-alns.md) |
 | ALNS, PyVRP, VROOM, jsprit at equal time | `python benchmark/solvers_study.py` (needs `pyvrp`, `pyvroom`, a JDK and Maven; see the script) | [benchmarks/solvers.md](benchmarks/solvers.md) |
 | Live dispatch policies | `python benchmark/realtime_dispatch.py --with-ortools` | [benchmarks/realtime-dispatch.md](benchmarks/realtime-dispatch.md) |
+| Knowing moves earlier on plant shifts; the smallest fleet | `python benchmark/plan_ahead.py` | [benchmarks/plan-ahead.md](benchmarks/plan-ahead.md) |
+| The same results in rubles for a plant fleet (a model with public unit costs) | `python benchmark/effect.py --vehicles 150` | standard output; quoted in [kamaz.md](kamaz.md#эффект-в-рублях) |
 | Python vs Rust kernel | `python benchmark/measure_vrp_speed.py` | [benchmarks/vrp-speed.md](benchmarks/vrp-speed.md) |
 | Where an ALNS run spends its time (`cProfile`) | `python benchmark/profile_vrp.py` | [benchmarks/vrp-profile.md](benchmarks/vrp-profile.md) |
 | Solvers on a2-16 (CP-SAT, MIP, LP bound) | `python benchmark/solver_lab.py` | [benchmarks/solver-lab-a2-16.md](benchmarks/solver-lab-a2-16.md) |
