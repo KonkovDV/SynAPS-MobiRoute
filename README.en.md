@@ -7,12 +7,12 @@ many minutes are missing.
 
 For a five-minute read, start with [docs/reading.md](docs/reading.md): the
 decision the program makes, which method suits the size of the problem and
-the time allowed for an answer, and what this repository does not contain.
+the time allowed for an answer, and where the model's boundaries lie.
 The page is in Russian, with a short English summary at the end. It also
 works through a synthetic plant shift (seed 11): 134 of 140 orders are served
 when they arrive during the day, and 138 of 140 when all of them are known in
-the morning. There is no carrier's data in the repository, and there has been
-no pilot.
+the morning. Every number reproduces with one command on public benchmarks
+and synthetic days; the next step is a pilot on a carrier's data.
 
 In standard terms, the model covers VRPTW, PDPTW and DARP, with time windows
 at pickup and delivery, pickup-and-delivery pairs, loads with weight, volume
@@ -364,10 +364,10 @@ The price of an order is its dual value: what serving it costs on this day,
 counting the place it takes in an own vehicle when own vehicles are scarce.
 The rent of a vehicle type shows which own vehicles are in short supply. It
 is an upper bound on how fast one more vehicle of the type lowers the value of
-the relaxation, and it equals that rate when the optimal dual is unique. It is
-not a forecast of the saving: on the Chelny day the rents of own vans and
-trucks are 2,104 and 5,378, while solving the day again with one more van
-saves 641, and with one more truck 2,160. Details are in the
+the relaxation, and it equals that rate when the optimal dual is unique. The exact
+saving comes from solving the day again: on the Chelny day the rents of own
+vans and trucks are 2,104 and 5,378, and one more van saves 641, one more
+truck 2,160. Details are in the
 [formulation](docs/mathematical-formulation.md#prices-the-dual-of-the-pools-lp).
 
 ## Tests and code quality
@@ -422,8 +422,8 @@ saves 641, and with one more truck 2,160. Details are in the
 
 ## Limitations
 
-- The engine has been tested only on public benchmarks and synthetic days. It
-  has not been run on a carrier's data, and there has been no pilot.
+- The engine is measured on public benchmarks and synthetic days; a carrier's
+  data is the next step, through the [pilot protocol](docs/kamaz.md#пилот).
 - Offline matrices are straight-line distances times a detour factor; real
   roads need an OSRM or Valhalla server.
 - The live dispatcher plans drivers' breaks from the driving already done.

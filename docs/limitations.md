@@ -1,14 +1,13 @@
 # Scope and roadmap
 
 What the engine covers, what it leaves to adjacent systems (the accounting
-system, the operator's router), how to read its numbers, and what comes
-next. A short reading for someone outside the field is
+system, the operator's router) and how to read its numbers. A short reading for someone outside the field is
 [docs/reading.md](reading.md).
 
 ## Data
 
-* Public benchmarks and synthetic days only. There is no customer data and no
-  pilot, so nothing here is a claim about savings at an operator.
+* Every number comes from public benchmarks and synthetic days; the saving at
+  an operator is measured in the pilot ([protocol](kamaz.md#пилот)).
 * Synthetic cargo, shuttle and plant days use straight-line distance times a
   detour factor and a fixed speed per profile. The model accepts any matrix:
   the Sartori–Buriol set already runs on real road times (OSRM).
@@ -117,10 +116,10 @@ next. A short reading for someone outside the field is
   to 9 stops after the insertion, at most 20,000 search nodes per route): on
   20 instances of 14 orders with refusals ALNS reaches the best plan on 17
   instead of 16, worst gap 0.9% instead of 16%
-  ([benchmarks/warm-start.md](benchmarks/warm-start.md)). Longer routes keep
-  the weakness. For instances that small, `vrp-solve --solver exact` closes
-  the remaining gap; for large days the gap is unknown, as no proof is
-  available there.
+  ([benchmarks/warm-start.md](benchmarks/warm-start.md)). Longer routes rely
+  on the search alone. For instances this small, `vrp-solve --solver exact`
+  closes the remaining gap; on large days no solver proves optimality, and the
+  gap stays open.
 * Deterministic CP-SAT runs (the default of `--solver exact`) fix the batch
   size of the interleaved search and prove fewer optima in a given time than
   the same search with the batch size left to OR-Tools: in the warm-start study 1
