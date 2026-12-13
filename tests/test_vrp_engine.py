@@ -259,7 +259,7 @@ def test_cli_exact_starts_from_alns_and_reports_the_proof(
     path.write_text(instance_to_json(inst), encoding="utf-8")
     code = main(
         ["vrp-solve", "--instance", str(path), "--solver", "exact", "--time-limit", "20",
-         "--out-dir", str(tmp_path / "out")]
+         "--lang", "en", "--out-dir", str(tmp_path / "out")]
     )  # fmt: skip
     out = capsys.readouterr().out
     assert code == 0 and "CP-SAT OPTIMAL, warm start" in out

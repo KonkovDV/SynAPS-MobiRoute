@@ -167,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
         "vehicle of a type would save (LP duals over the ALNS route pool)",
     )
     v.add_argument(
-        "--lang", choices=["ru", "en"], default="ru", help="language of route sheets and prices"
+        "--lang",
+        choices=["ru", "en"],
+        default="ru",
+        help="language of the printed summary, route sheets and prices",
     )
     v.add_argument("--solver", choices=["alns", "ortools", "exact"], default="alns")
     v.add_argument(
@@ -521,6 +524,7 @@ def _vrp_solve(args: argparse.Namespace) -> int:
 
     inst, built = _vrp_instance(args)
     assert isinstance(inst, Instance)
+    ru = args.lang == "ru"
     if args.prices and args.solver != "alns":
         raise ValueError("PRICES_NEED_THE_ALNS_ROUTE_POOL")
     started = time.perf_counter()
@@ -538,9 +542,10 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         budget = (args.time_limit or 60.0) / 2
         start = solve(inst, AlnsConfig(iterations=args.iterations or 2000, seed=args.seed))
         hint = start.solution if start.verdict.feasible else None
-        runs = [("warm start", solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]
+        warm, cold = ("тёплый старт", "холодный старт") if ru else ("warm start", "cold")
+        runs = [(warm, solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]
         if runs[0][1].status != "OPTIMAL":
-            runs.append(("cold", solve_exact(inst, time_limit=budget, deterministic=True)))
+            runs.append((cold, solve_exact(inst, time_limit=budget, deterministic=True)))
         options = [
             (
                 search_objective(inst, ex.solution),
@@ -552,10 +557,11 @@ def _vrp_solve(args: argparse.Namespace) -> int:
             if ex.verdict.feasible
         ]
         if start.verdict.feasible:
+            kept = "план ALNS, CP-SAT лучше не нашёл" if ru else "ALNS plan, CP-SAT found no better"
             options.append(
                 (
                     search_objective(inst, start.solution),
-                    "ALNS plan, CP-SAT found no better",
+                    kept,
                     start.solution,
                     start.verdict,
                 )
@@ -583,11 +589,12 @@ def _vrp_solve(args: argparse.Namespace) -> int:
             res, prices = solve_with_prices(inst, config)
         else:
             res = solve(inst, config)
-        solution, verdict, label = (
-            res.solution,
-            res.verdict,
-            f"ALNS {res.iterations} it, {res.backend}",
-        )
+        if ru:
+            its = _plural_ru(res.iterations, "итерация", "итерации", "итераций")
+            label = f"ALNS, {res.iterations} {its}, {res.backend}"
+        else:
+            label = f"ALNS {res.iterations} it, {res.backend}"
+        solution, verdict = res.solution, res.verdict
     elapsed = time.perf_counter() - started
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "solution.json").write_text(solution.to_json(inst), encoding="utf-8")
@@ -664,16 +671,25 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         (args.out_dir / "prices.md").write_text(
             prices_markdown(prices, lang=args.lang, currency=currency), encoding="utf-8"
         )
-    print(log_safe(f"{inst.name}: {verdict.summary()} [{label}, {elapsed:.1f} s]"))
+    if ru:
+        took = f"{_num_ru(elapsed)} с"  # noqa: RUF001 (Cyrillic es: seconds)
+        print(log_safe(f"{inst.name}: {_verdict_ru(verdict)} [{label}, {took}]"))
+    else:
+        print(log_safe(f"{inst.name}: {verdict.summary()} [{label}, {elapsed:.1f} s]"))
     if kpi is not None:
         beta = kpi.mileage_utilisation
-        print(
-            log_safe(
+        if ru:
+            line = f"порожний пробег {_num_ru(kpi.empty_distance)} из {_num_ru(kpi.distance)} км"
+            if beta is not None:
+                line += f" (коэффициент использования пробега {_num_ru(100 * beta)}%)"
+            line += f"; в наряде {_num_ru(kpi.duty / 60)} ч, ожидание {_num_ru(kpi.waiting / 60)} ч"
+        else:
+            line = (
                 f"empty km {kpi.empty_distance:.1f} of {kpi.distance:.1f}"
                 + ("" if beta is None else f" (mileage utilisation {100 * beta:.1f}%)")
                 + f"; on duty {kpi.duty / 60:.1f} h, waiting {kpi.waiting / 60:.1f} h"
             )
-        )
+        print(log_safe(line))
     if not verdict.feasible:
         return EXIT_ERROR
     if not verdict.complete:
@@ -682,12 +698,25 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         # (skills or size), so a dispatcher knows what to change.
         missing = [r for r in sorted(solution.unassigned) if inst.requests[r].penalty is None]
         nobody = [r for r in missing if not _carriable(inst, r)]
-        line = "mandatory orders left out: " + ", ".join(inst.requests[r].id for r in missing)
+        ids = ", ".join(inst.requests[r].id for r in missing)
+        line = (
+            f"обязательные заказы без машины: {ids}" if ru else f"mandatory orders left out: {ids}"
+        )
         if nobody:
-            line += "; no vehicle type can carry " + ", ".join(inst.requests[r].id for r in nobody)
+            cannot = ", ".join(inst.requests[r].id for r in nobody)
+            line += (
+                f"; ни один тип машины не возьмёт {cannot}"
+                if ru
+                else f"; no vehicle type can carry {cannot}"
+            )
         print(log_safe(line))
         return EXIT_INCOMPLETE
     return EXIT_OK
+
+
+def _num_ru(x: float) -> str:
+    """One decimal with a comma, as Russian text writes numbers."""
+    return f"{x:.1f}".replace(".", ",")
 
 
 def _plural_ru(n: int, one: str, few: str, many: str) -> str:
