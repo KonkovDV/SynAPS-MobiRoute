@@ -1,5 +1,7 @@
 # Architecture
 
+[Русская версия](architecture.ru.md)
+
 ```mermaid
 flowchart LR
   subgraph input[Input]

@@ -631,10 +631,6 @@ Found by trying to break the engine (`tests/test_vrp_robustness.py`):
   runs. stress_200 day-ahead greedy 47.9 s → 2.8 s; full disruption pipeline
   67.6 s → 13.1 s; medium ALNS 10.1 s → 2.6 s (author's machine, single thread).
 
-### Removed
-- The automatic dependency-update config; a weekly dependency audit
-  replaces it.
-
 ## Earlier versions
 
 - **0.2.x (Aug–Sep 2026).** Paratransit kernel hardening: explicit driver

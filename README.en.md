@@ -301,6 +301,8 @@ whole day. Each vehicle leaves as late as it can while still returning at the
 earliest possible time, instead of waiting an hour at the first customer's
 gate.
 
+![Route sheets of the synthetic Naberezhnye Chelny day: 7 vehicles, 333.9 km, 27,544 ₽; for each vehicle, loading at the depot, drops, waiting and the break on a 07:00 to 17:00 axis](docs/img/chelny-sheets.en.svg)
+
 ```text
 ## van #1 · own · 2 trips
 Start 10:14, departure 10:34, return 13:34; 36.3 km, 10.8 of them empty; 73 min driving, 0 min waiting; cost 1,999 ₽
@@ -378,7 +380,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 817 tests, 17 of them Hypothesis properties that check hundreds of random
+- 825 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
@@ -437,6 +439,9 @@ truck 2,160. Details are in the
 The full list and the roadmap are in [docs/limitations.md](docs/limitations.md).
 
 ## Documentation
+
+The documents grouped by reader, with links to both languages, are in
+[docs/README.md](docs/README.md).
 
 | Document | About |
 | --- | --- |

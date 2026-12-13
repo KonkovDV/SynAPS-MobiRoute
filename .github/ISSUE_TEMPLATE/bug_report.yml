@@ -13,11 +13,21 @@ body:
     validations:
       required: true
   - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For a wrong plan, the rule it breaks or the output of `mobiroute vrp-verify`.
+  - type: textarea
     id: repro
     attributes:
       label: Reproduction (instance, solver, seed, command)
     validations:
       required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, and whether the Rust kernel was loaded (`MOBIROUTE_DISABLE_NATIVE=1` runs the Python reference).
   - type: input
     id: version
     attributes:

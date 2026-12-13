@@ -26,7 +26,14 @@ Examples of unacceptable behavior:
 
 ## Enforcement
 
-Report incidents to the repository maintainers via a private security/contact
-channel. Maintainers will review and respond as appropriate.
+The maintainer, [KonkovDV](https://github.com/KonkovDV), moderates issues and
+pull requests: hides or removes comments, locks conversations and blocks
+accounts that break these rules. Report a problem privately through the
+repository's private report form,
+https://github.com/KonkovDV/SynAPS-MobiRoute/security/advisories/new (the same
+one as for vulnerabilities), or to GitHub itself as described in
+[Reporting abuse or spam](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+The name of the person who reports stays private.
 
-This Code of Conduct is adapted from the Contributor Covenant, version 2.1.
+This Code of Conduct is adapted from the
+[Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
