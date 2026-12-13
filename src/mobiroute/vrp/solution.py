@@ -71,10 +71,14 @@ class Solution:
         """A plan in the shape :meth:`to_json` writes, from this engine or any other.
 
         Vehicle types and orders are named by their ids, stops by node
-        indices of ``inst``. A file that is not such a plan raises
-        ``ValueError`` with a code. A plan that breaks a rule (an unknown
-        stop, an order served twice, a missing delivery) is read as it is:
-        judging it is the verifier's job, not the reader's.
+        indices of ``inst`` (``"nodes"``). A route from another system may
+        give its stops by order ids instead (``"stops"``): the first time an
+        order appears on the route is its first stop (the pickup, or the
+        only stop), the second time its delivery; a number among them is
+        still a node index (a reload stop). A file that is not such a plan
+        raises ``ValueError`` with a code. A plan that breaks a rule (an
+        unknown stop, an order served twice, a missing delivery) is read as
+        it is: judging it is the verifier's job, not the reader's.
         """
         try:
             data = json.loads(text)
@@ -86,12 +90,35 @@ class Solution:
         orders = {req.id: k for k, req in enumerate(inst.requests)}
         routes: list[Route] = []
         for item in data["routes"]:
-            if not isinstance(item, dict) or not isinstance(item.get("nodes"), list):
+            if not isinstance(item, dict):
+                raise ValueError("PLAN_ROUTE_INVALID")
+            by_node, by_order = item.get("nodes"), item.get("stops")
+            if (by_node is None) == (by_order is None):
+                # Exactly one of the two: a route with both would have to agree with itself.
+                raise ValueError("PLAN_ROUTE_INVALID")
+            raw = by_node if by_order is None else by_order
+            if not isinstance(raw, list):
                 raise ValueError("PLAN_ROUTE_INVALID")
             type_id = item.get("vehicle_type")
             if not isinstance(type_id, str) or type_id not in types:
                 raise ValueError(f"PLAN_UNKNOWN_VEHICLE_TYPE:{type_id}")
-            nodes = [require_whole(n, "PLAN_NODE_INVALID") for n in item["nodes"]]
+            nodes: list[int] = []
+            visits: dict[int, int] = {}
+            for stop in raw:
+                if by_order is not None and isinstance(stop, str):
+                    if stop not in orders:
+                        raise ValueError(f"PLAN_UNKNOWN_ORDER:{stop}")
+                    r = orders[stop]
+                    seen = visits.get(r, 0)
+                    own = inst.requests[r].nodes
+                    if seen >= len(own):
+                        # A third appearance of a pickup-and-delivery order (or a
+                        # second of a one-stop order) names no stop at all.
+                        raise ValueError(f"PLAN_ORDER_STOPS_EXCEEDED:{stop}")
+                    nodes.append(own[seen])
+                    visits[r] = seen + 1
+                else:
+                    nodes.append(require_whole(stop, "PLAN_NODE_INVALID"))
             routes.append(Route(types[type_id], nodes))
         left = data.get("unassigned", [])
         if not isinstance(left, list):

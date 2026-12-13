@@ -26,6 +26,20 @@ the region (see the [OSRM backend documentation](https://github.com/Project-OSRM
 and pass its URL with `--osrm`. The coordinates of the orders are then sent to
 that server and nowhere else.
 
+## Tables from 1C and Excel
+
+| File | What |
+| --- | --- |
+| [csv/orders.csv](csv/orders.csv), [csv/vehicles.csv](csv/vehicles.csv), [csv/depots.csv](csv/depots.csv) | a delivery day of 14 orders as an accounting system exports it: Russian headers, semicolons, decimal commas, spaces between thousands; three vehicle types, one with the 4.5 h / 45 min rest rule, one with two trips; places marked "условн." (notional) |
+
+```bash
+mobiroute vrp-import --orders examples/csv/orders.csv --vehicles examples/csv/vehicles.csv --depots examples/csv/depots.csv --out out-csv/day.geo.json
+mobiroute vrp-solve --geo out-csv/day.geo.json --solver auto --sheets --out-dir out-csv
+```
+
+The column names, cell formats and the plan written by order numbers are
+described in [docs/tables.md](../docs/tables.md).
+
 ## Paratransit kernel
 
 Fixtures of the DARP kernel ([docs/darp-kernel.md](../docs/darp-kernel.md)),
