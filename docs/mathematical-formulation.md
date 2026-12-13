@@ -101,7 +101,13 @@ timed exactly (section 4).
 Each step inserts the order with the largest regret
 $\sum_{h=2}^{k}(c_h - c_1)$ over its best routes (Potvin & Rousseau 1993); an
 empty vehicle of each type with spare units is an option priced with its
-fixed cost. Ruin operators: random, worst saving, related (Shaw: distance,
+fixed cost. Leaving the order out is one more option among $c_2, \dots, c_k$:
+at its penalty $\pi_r$ for an optional order, at a stand-in of $10^{15}$ for a
+must-serve one, the same value as a route that does not exist. With routes
+running short, a must-serve order with one route left then goes before an
+optional order with one route left, which could otherwise take the only room
+because it is nearer. The insertion itself is always the best route $c_1$.
+Ruin operators: random, worst saving, related (Shaw: distance,
 time, size), string removal (Christiaens & Vanden Berghe 2020) and whole
 route. Adaptive weights and simulated annealing follow Ropke & Pisinger
 (2006). To save vehicles, a route is removed and its orders are fitted back by
@@ -172,11 +178,12 @@ incumbent's routes make it at least as good as the incumbent. Its LP
 relaxation bounds every recombination of the pool from below. Two details
 keep the model sound and well scaled:
 
-* an order the incumbent serves gets no $y_r$ (its row becomes
+* a must-serve order the incumbent serves gets no $y_r$ (its row becomes
   $\sum_{\rho \ni r} x_\rho = 1$): the incumbent proves that all of them can
-  be covered at once, so the optimum is unchanged, and the must-serve
-  penalties ($10^9$) leave the matrix — with them GLOP reported the LP as
-  abnormal;
+  be covered at once, so leaving one out (penalty $10^9$) is never optimal and
+  the optimum is unchanged, and the must-serve penalties leave the matrix —
+  with them GLOP reported the LP as abnormal. Orders with their own penalty,
+  and orders the incumbent leaves out, keep $y_r$;
 * reload stops that are exact copies of one depot are interchangeable, so the
   row for a class $V$ of copies limits how many of them the chosen routes use,
   $\sum_\rho |\rho \cap V|\, x_\rho \le |V|$, and the chosen routes get
@@ -196,10 +203,11 @@ $$
 \max \sum_r u_r + \sum_k n_k v_k
 \quad\text{s.t.}\quad
 \sum_{r \in \rho} u_r + v_k \le c_\rho\ \ \forall \rho \in P_k,\qquad
-u_r \le \pi_r,\qquad v_k \le 0 .
+u_r \le \pi_r\ \ \forall r \text{ that keep } y_r,\qquad v_k \le 0 .
 $$
 
-Reading. No route of the pool is cheaper than the prices of its orders plus
+A must-serve order the incumbent serves has no $y_r$ (see above), so its
+price has no cap. In words: no route of the pool is cheaper than the prices of its orders less
 the rent of its type (dual feasibility); a route used by an optimal LP
 solution costs exactly that (complementary slackness); and the prices add up
 to the LP value plus the rents, $\sum_r u_r = z_{LP} + \sum_k n_k(-v_k)$
@@ -207,7 +215,10 @@ to the LP value plus the rents, $\sum_r u_r = z_{LP} + \sum_k n_k(-v_k)$
 cost among the orders, after the rents of the types that ran out. A rent is
 positive only for a type all of whose units are in use: for the LP, one more
 unit lowers the value by at most $-v_k$ (the value of a minimisation LP is
-convex in its right-hand side and the dual is a subgradient). Rows for
+convex in its right-hand side and the dual is a subgradient). The bound is
+the rate itself when the optimal dual is unique; when it is not, the rate is
+the smallest $-v_k$ over the optimal duals, which the dual reported here need
+not be. Rows for
 classes of reload stops add their own non-positive duals in the same way.
 
 **Lemma 5.** Let the plan be an optimal solution of the pool's LP, $\rho$ a
@@ -284,18 +295,22 @@ Bellman-Ford from the zero clock $z$ gives the earliest schedule
 ($B_k = -\delta(k, z)$), the latest one ($B_k = \delta(z, k)$) and the
 shortest feasible duration ($-\delta(\text{end}, \text{start})$). A negative
 cycle $C$ is a **certificate**: its constraints cannot hold together and
-$-\sum_{C} w$ is the number of minutes missing. Example from a cargo day:
-*supplier opens at 09:00, loading 26 min, drive 162.8 min, customer closes at
-12:00 — short by 8.8 min*.
+$-\sum_{C} w$ is the number of minutes missing. Example: *supplier opens at
+09:00, loading 26 min, drive 162.8 min, customer closes at 12:00 — short by
+8.8 min* (`examples/transfer.json`; `mobiroute vrp-verify` prints this cycle
+for a plan read from a file).
 
 ## 4a. Driver rests
 
-A type may carry a rest rule $(D, b)$: at most $D$ minutes of driving between
-rests of at least $b$ minutes, at most $2D$ minutes of driving per route (the
-4.5 h / 45 min norm with the 9 h daily limit: EU Regulation 561/2006, arts. 6
-and 7; the same limits are set for Russian drivers by Order No. 160 of the
-Ministry of Transport of 14.04.2026, points 8 and 11, in force from
-1 September 2026 and replacing Order No. 424 of 16.10.2020). Let $\tau_0, \dots, \tau_m$ be the driving times of
+A type may carry a rest rule $(D, b)$: one rest of at least $b$ minutes per
+route, with at most $D$ minutes of driving before it and after it, hence at
+most $2D$ minutes of driving per route (the 4.5 h / 45 min norm with the 9 h
+limit per daily period: EU Regulation 561/2006, arts. 6 and 7; the same limits
+are set for Russian drivers by Order No. 160 of the Ministry of Transport of
+14.04.2026, points 8 and 11, in force from 1 September 2026 and replacing
+Order No. 424 of 16.10.2020). The rules allow more than one rest; this model
+does not. A route that needs two rests is legal and is rejected here (see the
+proof below and `docs/limitations.md`). Let $\tau_0, \dots, \tau_m$ be the driving times of
 the legs of route $v_0, \dots, v_{m+1}$, $P_g = \sum_{a<g} \tau_a$ and
 $\Delta = \sum_a \tau_a$.
 
@@ -310,9 +325,13 @@ $\Delta - P$ after it. Both are at most $D$, so $P \in [\Delta - D,\ D]$, and
 a single rest forces $\Delta \le 2D$ (otherwise the interval is empty). A rest
 cannot fall inside a leg, so the only candidates for $P$ are the partial sums:
 $P_g$, the rest taken at $v_g$ before leg $g$, and $P_{g+1}$, the rest taken
-on arrival at $v_{g+1}$. If some leg is longer than $D$ it lies wholly on one
-side of every such cut, and that side exceeds $D$, so no cut is admissible;
-the certificate then names the longest leg. In either admissible case the only
+on arrival at $v_{g+1}$. No cut is admissible when a leg is longer than $D$
+(it lies wholly on one side of every cut) or when the partial sums step over
+the interval: with legs of 200, 200 and 140 minutes and $D = 270$ the
+interval is $\{270\}$ and the sums are 0, 200, 400, 540. The `DRIVING`
+certificate then gives the deficit of the best cut,
+$\min_g \max(P_g, \Delta - P_g) - D$, which is positive because a cut with
+both sides within $D$ would be admissible. In either admissible case the only
 timing consequence is $B_{g+1} \ge B_g + s_g + \tau_g + b$: the rest is one
 contiguous block of $b$ minutes inside the gap, and slack the gap has anyway
 (a window ahead) can hold it, so a rest costs time only where the gap is
@@ -440,8 +459,9 @@ The search therefore never proposes a suffix that only a fresh driver could
 drive. The dispatcher still keeps a proposal only when the independent
 verifier accepts the whole day and the verified cost of section 1 strictly
 falls: the snapshot is a feasibility screen, the original day is the cost.
-OR-Tools Routing has no break variable, and the re-solve-per-order policy
-refuses a day with a rest rule. The Rust repair kernel has no argument for
+The OR-Tools baseline sets no driver break (OR-Tools has break intervals;
+this baseline does not use them), so the re-solve-per-order policy refuses a
+day with a rest rule. The Rust repair kernel has no argument for
 the offset, so a snapshot that carries one is repaired by the Python
 reference.
 
@@ -499,7 +519,7 @@ Hence the insertion tests of section 2 stay exact for windows with
 $\alpha$/$\beta$ in place of $+t$/$-t$. The closed-form shortest duration does
 not survive; let $R(x)$ be the arrival at the end depot when leaving at $x$.
 
-**Lemma 3.** $R(x) - x$ is piecewise linear on $[e_0, \lambda_0]$, and its
+**Lemma 3.** $R(x) - x$ is piecewise linear on $[\max(e_0, a_k), \lambda_0]$, and its
 breakpoints are among the departures that, propagated without waiting, make
 some service start at its window opening or make some leg start or end on a
 period boundary.
@@ -511,9 +531,9 @@ $e_k$; when some service waits, everything after it is constant in $x$ and
 adds no breakpoint. Mapping each such event back to the depot through the
 $\beta$ of the preceding legs gives the stated set. $\square$
 
-The verifier evaluates $R(x) - x$ at these candidates and at $e_0$, $\lambda_0$
+The verifier evaluates $R(x) - x$ at these candidates and at $\max(e_0, a_k)$, $\lambda_0$
 (exact shortest duration, tested against a 400-point grid). The search uses a
-sound test instead: the route passes the shift cap if leaving at $e_0$ or at
+sound test instead: the route passes the shift cap if leaving at $\max(e_0, a_k)$ or at
 $\lambda_0$ keeps it within $T_k$ (both are schedules), so it never accepts an
 infeasible route and may, rarely, reject a feasible one. Time costs are
 charged on free-flow minutes.

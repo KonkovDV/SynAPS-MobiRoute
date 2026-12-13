@@ -1,32 +1,32 @@
 # SynAPS-MobiRoute
 
-The program decides which vehicle takes which order, in what order and when,
-and checks apart from the search that the trip can be driven. When it cannot,
-the check names the conflicting rules and the minutes missing.
+The program decides which vehicle takes which order, in what sequence and at
+what time. A verifier, independent of the search, then checks that each trip
+can be driven; when one cannot, it names the rules that conflict and says how
+many minutes are missing.
 
-Five minutes: the decision, which method fits the size and the time allowed
-for an answer, and what this repository does not contain — in
-[docs/reading.md](docs/reading.md) (Russian, with an English close). The same
-page gives a synthetic plant shift, seed 11: 134 of 140 orders when they
-arrive during the day, 138 of 140 when all of them are known in the morning.
-There is no carrier's data and no pilot, and the author is not affiliated
-with the companies named in the docs.
+For a five-minute read, start with [docs/reading.md](docs/reading.md): the
+decision the program makes, which method suits the size of the problem and
+the time allowed for an answer, and what this repository does not contain.
+The page is in Russian, with a short English summary at the end. It also
+works through a synthetic plant shift (seed 11): 134 of 140 orders are served
+when they arrive during the day, and 138 of 140 when all of them are known in
+the morning. There is no carrier's data in the repository, and there has been
+no pilot.
 
-The same model in the usual names: VRPTW, PDPTW and DARP, time windows at
-pickup and delivery, pickup-and-delivery pairs, loads with weight, volume and
-pallets, own and hired vehicles of several types, drivers' driving-time
+In standard terms, the model covers VRPTW, PDPTW and DARP, with time windows
+at pickup and delivery, pickup-and-delivery pairs, loads with weight, volume
+and pallets, own and hired vehicles of several types, drivers' driving-time
 rules, several trips per shift and travel speeds that change over the day.
-The examples are a city freight day, workshops' requests and an employee
-shuttle. The solvers are tested on public benchmarks.
+The examples are a city freight day, transport requests from plant workshops
+and an employee shuttle. The solvers are tested on public benchmarks.
 
 The main method is ALNS. Its hot path (inserting orders and checking
 schedules, rush hours and split breaks included) is written in Rust and
 returns exactly the same plans as the reference implementation in Python.
 Small instances are solved exactly with CP-SAT and MIP models (SCIP, HiGHS,
-CBC), and OR-Tools Routing runs on the same model for comparison. Every plan,
-wherever it comes from, is recomputed by a separate verifier. When a trip
-cannot be scheduled, the verifier says which constraints conflict and how many
-minutes are missing.
+CBC), and OR-Tools Routing runs on the same model for comparison. The
+verifier recomputes every plan, wherever it comes from.
 
 [Русская версия](README.md) · [Site with interactive examples](https://konkovdv.github.io/SynAPS-MobiRoute/)
 
@@ -47,10 +47,10 @@ python -m maturin develop --release --manifest-path native/mobiroute_native/Carg
 ```
 
 The freight engine (`vrp-solve`, `vrp-dispatch`) does not need the Rust
-kernel: without it Python computes the same plans, only slower. The passenger
-kernel needs it for the `fifo`, `greedy`, `beam`, `alns` and `rhc` heuristics
-and for `demo`; without the build the CLI says in one line how to make it,
-and `nearest` and `cpsat` run anyway.
+kernel: without it, Python computes the same plans, only more slowly. The
+passenger kernel needs it for the `fifo`, `greedy`, `beam`, `alns` and `rhc`
+heuristics and for `demo`. If the kernel is not built, the CLI says in one
+line how to build it, and `nearest` and `cpsat` still run.
 
 ```bash
 # a freight day: 120 orders, own and hired vehicles, an SVG route map
@@ -58,6 +58,9 @@ mobiroute vrp-solve --generate cargo --orders 120 --out-dir out-cargo --svg
 
 # a day given in coordinates -> route sheets (CSV, Markdown, a Gantt chart)
 mobiroute vrp-solve --geo examples/chelny-day.geo.json --sheets --lang en --out-dir out-chelny
+
+# check a plan from another system: exit codes 0, 2, 3 and reasons in minutes
+mobiroute vrp-verify --instance examples/transfer.json --plan examples/transfer-plan.json --lang en
 
 # Cordeau a2-16: the exact CP-SAT model and a check of the plan
 mobiroute literature-benchmark --instance benchmark/instances/cordeau/a2-16.txt --out-dir out-a2 --svg
@@ -82,27 +85,28 @@ collection brought back to it. Demand is a vector of any length (kg, m³,
 pallets) and vehicle requirements are skills: refrigeration, a tail lift, ADR.
 A vehicle type sets the number of vehicles, capacity, depot, shift, speed
 profile, hire fee and prices per kilometre and per hour. A hired type differs
-from an own one only in price, so the solver hires vehicles of the class that
-runs short on its own. The objective is money: hire fees, distance, time and
-penalties for orders left out.
+from an own one only in price, so the solver hires vehicles of whichever class
+the own fleet runs short of. The objective is money: hire fees, distance, time
+and penalties for orders left out.
 
 Operating rules are constraints of the model, not corrections applied after
 solving:
 
-- a 45-minute break after at most 4.5 hours of driving and at most 9 hours of
-  driving per shift, including the break split into 15 and 30 minutes (EU
+- a 45-minute break, whole or split into 15 and 30 minutes, after at most
+  4.5 hours of driving, and at most 9 hours of driving per daily period (EU
   Regulation 561/2006; Russian Ministry of Transport Order No. 160 of
   14.04.2026, points 8 and 11, which replaced Order No. 424 from
-  1 September 2026);
+  1 September 2026). The model allows one break per route and does not use
+  the extension to 10 hours allowed twice a week;
 - several trips per shift with a reload at the depot;
 - speeds by time of day (the Ichoua, Gendreau and Potvin model, FIFO);
 - zones closed to vehicles by gross weight, axle load, height or type;
-- a ride-time limit for a pair and a shift length.
+- a ride-time limit for a pair and a limit on shift length.
 
 The formal model and proofs are in
-[docs/mathematical-formulation.md](docs/mathematical-formulation.md); the
-freight side in detail is in [docs/cargo-vrp.md](docs/cargo-vrp.md) (Russian,
-with an English summary).
+[docs/mathematical-formulation.md](docs/mathematical-formulation.md), and the
+freight model is described in detail in [docs/cargo-vrp.md](docs/cargo-vrp.md)
+(in Russian, with an English summary).
 
 ## Algorithms
 
@@ -120,7 +124,7 @@ with an English summary).
 | CP-SAT warm-started from the ALNS plan plus a cold run, both deterministic (a pattern from the SynAPS core) | `vrp-solve --solver exact`: a plan never worse than the heuristic one, the same on any machine | when time allows |
 | Compact MIP of Furtado, Munari and Morabito (2017) on SCIP, HiGHS, CBC | lower bounds, comparing solvers | yes |
 | OR-Tools Routing (PARALLEL_CHEAPEST_INSERTION + GUIDED_LOCAL_SEARCH) | a baseline for comparison | no |
-| Insertion into the part of a plan not yet driven, with the driver's break of Order No. 160 | orders arriving during the day | no |
+| Insertion into the part of a plan not yet driven, with the driver's break under Order No. 160 | orders arriving during the day | no |
 
 A solver that does not support a rule of the instance (OR-Tools and the exact
 model know nothing about breaks and trips, for example) refuses the instance
@@ -132,8 +136,8 @@ with an error code instead of returning a plan that silently breaks the rule.
 | --- | --- | --- |
 | Cordeau a2-16, exact models | CP-SAT proves the published optimum 294.25 in under a second, SCIP in about 26 s, HiGHS in 40 s. CBC is still 20% off after 60 s. The LP relaxation of the compact model gives only 85.27: the big-M is weak. ALNS reaches the same optimum in about 3 s | [solver-lab-a2-16](docs/benchmarks/solver-lab-a2-16.md) |
 | 130 public instances | every plan passed the verifier. Solomon: the best-known vehicle count on all 56 instances, median distance gap 0.50%, worst 7.0%. Cordeau: the published optimum on 19 of 48, mean gap 0.50% | [vrp-public-benchmarks](docs/benchmarks/vrp-public-benchmarks.md) |
-| ALNS against proven optima | 40 random instances of the full model (2–3 vehicle types, capacity vector, skills, ride limits, shifts) with optima proven by CP-SAT: ALNS finds the optimum on all 40. Where leaving an order out pays, on 87 of 90 | [exact-vs-alns](docs/benchmarks/exact-vs-alns.md) |
-| ALNS at 14 orders | 20 instances where some orders have to be refused: ALNS reaches the best plan on 17 of 20, worst gap 0.9% (16 of 20 and 16% before the exact re-sequencing of short routes). CP-SAT started from the ALNS plan is never worse than it, and with a cold run beside it finds the best plan on all 20; every run repeats bit for bit | [warm-start](docs/benchmarks/warm-start.md) |
+| ALNS against proven optima | 40 random instances of the full model (2–3 vehicle types, capacity vector, skills, ride limits, shifts) with optima proven by CP-SAT: ALNS finds the optimum on all 40. Where leaving an order out pays, it finds the optimum on 87 of 90 | [exact-vs-alns](docs/benchmarks/exact-vs-alns.md) |
+| ALNS at 14 orders | 20 instances where some orders have to be refused: ALNS reaches the best plan on 17 of 20, worst gap 0.9% (16 of 20 and 16% before the exact re-sequencing of short routes). CP-SAT started from the ALNS plan is never worse than it, and together with a cold run it finds the best plan on all 20; every run repeats bit for bit | [warm-start](docs/benchmarks/warm-start.md) |
 | OR-Tools at equal time | 18 instances, 10 s each, both plans checked by the same verifier: ALNS is better on 12, equal on 6, worse on none. Mixed-fleet freight days come out 14–17% cheaper with one to three vehicles fewer | [ortools-vs-alns](docs/benchmarks/ortools-vs-alns.md) |
 | PyVRP, VROOM, jsprit | Solomon, vehicles first: the best-known vehicle count on 56 of 56 instances, against 50 for PyVRP, 32 for VROOM and 30 for jsprit. On 1000 customers ranked by distance alone PyVRP is ahead: +1.2% to the best known against +2.9% for this engine | [solvers](docs/benchmarks/solvers.md) |
 | Rust kernel | faster than the Python reference with bit-identical plans: 10× on VRPTW, 14× on PDPTW, 42× on DARP with ride limits. On a freight day with eight vehicle types it is 5.4×, with rush hours 6.5×, on a day with split breaks 5.5×: the operators still written in Python become the bottleneck there | [vrp-speed](docs/benchmarks/vrp-speed.md) |
@@ -243,7 +247,7 @@ partitioning over the pool $\Omega$:
 
 The dual variables of its LP relaxation price every order and put a rent on
 each vehicle type that ran out. These are prices of a restricted master
-problem: exact for the pool, an estimate for the whole problem. Six lemmas
+problem: exact for the pool, an estimate for the whole problem. Eight lemmas
 with proofs, including breaks, traffic and when a driver should leave, are in
 [docs/mathematical-formulation.md](docs/mathematical-formulation.md).
 
@@ -251,17 +255,28 @@ with proofs, including breaks, traffic and when a driver should leave, are in
 
 ![A negative cycle in the difference-constraint graph: 720 − 188.8 − 540 = −8.8 min](docs/img/certificate.en.svg)
 
-An example from a freight day, a transfer from a supplier to a customer:
+Take one trip from a supplier to a customer. The supplier opens at 09:00,
+loading takes 26 minutes, the drive takes 162.8, and the customer accepts
+deliveries until 12:00. The plan is a file, and checking it takes one
+command:
 
+<!-- vrp-verify:begin -->
 ```text
-The trip cannot be scheduled: short by 8.8 min.
-supplier: start no earlier than 09:00 (loading 26 min);
-drive supplier -> customer: 162.8 min;
-customer: unloading must start by 12:00.
+$ mobiroute vrp-verify --instance examples/transfer.json --plan examples/transfer-plan.json --lang en
+transfer: INFEASIBLE (1 violation); served 1/1; vehicles 1; distance 282.80; cost 282.80
+route 1 (truck): no schedule exists, 8.8 min short
+  Клиент must start by 12:00
+  Поставщик cannot start before 09:00
+  Поставщик → Клиент: 26 min service, 162.8 min drive
 ```
+<!-- vrp-verify:end -->
 
 You can check it by hand: 540 + 26 + 162.8 − 720 = 8.8. The planner sees what
-to change: the customer's window or the supplier's hours.
+to change: the customer's window or the supplier's hours. A plan from any
+other system is checked the same way once it is written as JSON in the format
+of [examples/transfer-plan.json](examples/transfer-plan.json). Exit code 0
+means the plan holds, 2 means it does not, and 3 means it holds but leaves out
+mandatory orders.
 
 ## From coordinates to route sheets
 
@@ -270,7 +285,7 @@ hours, an order with an "08:00–11:00" window, weight, volume, pallets, vehicle
 requirements, vehicle types with tariffs, a rest rule and a number of trips,
 zones closed to trucks. The format is described in
 [docs/cargo-vrp.md](docs/cargo-vrp.md#данные-из-координат-и-маршрутные-листы)
-(Russian, with an English summary). Travel times and distances are computed
+(in Russian, with an English summary). Travel times and distances are computed
 offline or requested from [OSRM](https://project-osrm.org/) or
 [Valhalla](https://github.com/valhalla/valhalla) with a truck profile (weight,
 height, axle load).
@@ -282,8 +297,9 @@ mobiroute vrp-solve --geo examples/chelny-day.geo.json --valhalla http://localho
 
 Every vehicle gets a route sheet: `route-sheets.md` for people,
 `route-sheets.csv` for an ERP and `route-sheets.svg` with a Gantt chart of the
-whole day. A vehicle leaves as late as its earliest possible return allows
-instead of waiting an hour at the first customer's gate.
+whole day. Each vehicle leaves as late as it can while still returning at the
+earliest possible time, instead of waiting an hour at the first customer's
+gate.
 
 ```text
 ## van #1 · own · 2 trips
@@ -305,24 +321,24 @@ Loading order at the depot, reverse of the drops: trip 1: Z011, Z020, Z014; trip
 
 The example is a synthetic day in Naberezhnye Chelny: a depot, three
 suppliers, 45 orders, own and hired vans and trucks. The points are random
-inside the city's bounding box and the names are made up ("условн." means
-"conventional"); a [generator](examples/make_chelny_day.py) writes the file.
+within the city's bounding box and the names are made up ("условн." stands for
+"notional"); a [generator](examples/make_chelny_day.py) writes the file.
 ALNS covers the day with seven vehicles in a couple of seconds: all four own
 vans run two trips, and one hired truck is needed.
 
 A route sheet is the driver's trip plan, not the statutory waybill that
-Russian law requires for every trip. The waybill with its medical and
-technical checks and odometer readings lives in the accounting system; the
-CSV loads into it as the assignment.
+Russian law requires for every trip. The waybill, with its medical and
+technical checks and odometer readings, is kept in the accounting system, and
+the CSV loads into it as the assignment.
 
 ## Fleet indicators
 
-Cost says what a day is worth, not how the vehicles worked. Next to the plan
-the engine writes `kpi.md` and a `kpi` block in `verdict.json`: distance and
-empty distance (legs with nothing on board), the mileage utilisation beta,
+Cost says what a day is worth, not how the vehicles were used. Alongside the
+plan, the engine writes `kpi.md` and a `kpi` block in `verdict.json`: distance
+and empty distance (legs with nothing on board), the mileage utilisation beta,
 the dynamic load utilisation gamma over loaded kilometres for every load
-dimension, and time on duty split into driving, work, rest and waiting. The
-same Chelny day:
+dimension, and time on duty split into driving, work, rest and waiting. For
+the same Chelny day:
 
 ```text
 Vehicles: 7 (1 hired); orders served 45, unserved 0.
@@ -331,11 +347,12 @@ Load utilisation (dynamic, over loaded kilometres): kg 63.2%, m3 40.5%, pallets 
 On duty 38.2 h, driving 12.0 h, waiting 6.1 h.
 ```
 
-The dispatcher's shift report counts empty running too: between workshops
-those are the kilometres from one drop to the next pickup, the ones
-dispatching is meant to cut. Formulas are in the
-[formulation](docs/mathematical-formulation.md#10-fleet-indicators), in-plant
-transport tasks in [docs/industrial-transport.md](docs/industrial-transport.md).
+The dispatcher's shift report counts empty running too. Between workshops,
+empty running is the distance from one drop to the next pickup, which is what
+dispatching is meant to cut. The formulas are in the
+[formulation](docs/mathematical-formulation.md#10-fleet-indicators), and
+in-plant transport tasks are described in
+[docs/industrial-transport.md](docs/industrial-transport.md).
 
 ## Prices of orders
 
@@ -343,43 +360,47 @@ transport tasks in [docs/industrial-transport.md](docs/industrial-transport.md).
 mobiroute vrp-solve --geo examples/chelny-day.geo.json --iterations 5000 --prices --out-dir out-chelny
 ```
 
-The price of an order is its dual value: what serving it costs in this day,
+The price of an order is its dual value: what serving it costs on this day,
 counting the place it takes in an own vehicle when own vehicles are scarce.
-The rent of a vehicle type says which own vehicles are short. It is a
-marginal rate of the relaxation, not a forecast: on the Chelny day the rents
-of own vans and trucks are 2,104 and 5,378, while solving the day again with
-one more van saves 641 and with one more truck 2,160. Details are in the
+The rent of a vehicle type shows which own vehicles are in short supply. It
+is an upper bound on how fast one more vehicle of the type lowers the value of
+the relaxation, and it equals that rate when the optimal dual is unique. It is
+not a forecast of the saving: on the Chelny day the rents of own vans and
+trucks are 2,104 and 5,378, while solving the day again with one more van
+saves 641, and with one more truck 2,160. Details are in the
 [formulation](docs/mathematical-formulation.md#prices-the-dual-of-the-pools-lp).
 
 ## Tests and code quality
 
-- The model is frozen dataclasses (`Instance`, `VehicleType`, `Request`), and
-  an instance is validated when it is built. The search is made of small
-  single-purpose classes: `Alns`, `LocalSearch`, `RouteMerger`,
-  `TypeAssigner`, `Dispatcher`. A result is a plan (`Solution`) and the
-  verifier's `Verdict`, which does not depend on the solver.
-- 735 tests, 17 of them Hypothesis properties that check hundreds of random
+- The model consists of frozen dataclasses (`Instance`, `VehicleType`,
+  `Request`), and an instance is validated when it is constructed. The search
+  is made of small single-purpose classes: `Alns`, `LocalSearch`,
+  `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
+  (`Solution`) together with the verifier's `Verdict`, which does not depend
+  on the solver.
+- 814 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
   broken field (every such file ends in an error code, not a traceback).
-  Coverage is 92%.
-- One test keeps the verifier from importing anything of the search: it may
-  use the model, the schedule, the cost and travel times only. Another keeps
+  Coverage is 93%.
+- One test keeps the verifier from importing anything from the search: it may
+  use only the model, the schedule, the cost and travel times. Another keeps
   claims stronger than the evidence (an optimum without a proof, savings
   without a carrier's data) out of the READMEs, the docs and the site, and
   recounts the benchmark instances the site names.
-- The tests catch all 12 deliberately planted bugs (the verifier forgetting
-  capacity, insertion allowing a minute of lateness, a rest missing from a
-  route sheet, ...): `python benchmark/mutation_smoke.py`. A differential run,
-  `python benchmark/fuzz_differential.py 4000`, compares the Rust kernel with
-  the reference on 38 thousand insertions, feeds the verifier 80 thousand
-  arbitrary plans and solves 400 random instances with every rule on both
-  kernels, with no difference found.
-- `mypy --strict`, `ruff`, `cargo clippy -D warnings` and `cargo fmt` in CI.
-  Every pull request also gets CodeQL (Python, JavaScript, Rust), `pip-audit`
-  and `cargo audit` and a gitleaks scan of the whole history, and a test
-  reads the licences of the whole dependency tree and refuses GPL and AGPL.
+- `python benchmark/mutation_smoke.py` plants 12 bugs one at a time (the
+  verifier forgetting capacity, insertion allowing a minute of lateness, a
+  rest missing from a route sheet, and others), and the tests catch all of
+  them. A differential run, `python benchmark/fuzz_differential.py 4000`,
+  compares the Rust kernel with the reference on 38 thousand insertions,
+  feeds the verifier 80 thousand arbitrary plans and solves 400 random
+  instances with every rule on both kernels; no difference was found.
+- CI runs `mypy --strict`, `ruff`, `cargo clippy -D warnings` and
+  `cargo fmt`. Every pull request also gets CodeQL (Python, JavaScript,
+  Rust), `pip-audit`, `cargo audit` and a gitleaks scan of the whole history,
+  and a test reads the licences of the whole dependency tree and rejects GPL
+  and AGPL.
   Third-party GitHub Actions are pinned by SHA, Dependabot proposes updates
   weekly, and OpenSSF Scorecard rates the supply chain.
 - The Rust kernel follows the Python reference operation by operation. Tests
@@ -388,37 +409,40 @@ one more van saves 641 and with one more truck 2,160. Details are in the
 - `python benchmark/profile_vrp.py` prints a `cProfile` table of one run on
   both backends. Every speed-up started from that table; the story is in
   [docs/native-acceleration.md](docs/native-acceleration.md).
-- Input errors are codes (`GEO_UNKNOWN_DEPOT:van`, `VRP_CAPACITY_INVALID:van`):
+- Input errors are reported as codes (`GEO_UNKNOWN_DEPOT:van`, `VRP_CAPACITY_INVALID:van`):
   the CLI prints one line and exits with status 2. Whole-number fields (fleet
   size, depots, trip limit) are never rounded: `2.7` and `true` are errors.
   A panic in the Rust kernel becomes a Python exception, not a crash of the
   process.
-- `vrp-solve` exit statuses: 0, the plan is verified and serves every
-  mandatory order; 2, the input was refused or the plan breaks a rule; 3, the
-  plan is verified and written, but mandatory orders are left without a
-  vehicle. The CLI then lists them and names those no vehicle type can carry.
+- `vrp-solve` exits with status 0 when the plan is verified and serves every
+  mandatory order, 2 when the input was refused or the plan breaks a rule, and
+  3 when the plan is verified and written but mandatory orders are left
+  without a vehicle. In that case the CLI lists those orders and names the
+  ones no vehicle type can carry.
 
 ## Limitations
 
-- The engine is tested on public benchmarks and synthetic days. There has been
-  no carrier's data and no pilot.
+- The engine has been tested only on public benchmarks and synthetic days. It
+  has not been run on a carrier's data, and there has been no pilot.
 - Offline matrices are straight-line distances times a detour factor; real
   roads need an OSRM or Valhalla server.
 - The live dispatcher plans drivers' breaks from the driving already done.
-  Re-optimisation starts from that same counter, so it does not propose an
+  Re-optimisation starts from the same counter, so it does not propose an
   order of stops that only a fresh driver could drive, and a break already
-  begun is not moved. OR-Tools does not run that day. A day with rush hours
-  or several trips is refused with an error code, and a ride limit has to be
-  written as a delivery deadline.
+  begun is not moved. OR-Tools does not run on a day with breaks. The
+  dispatcher refuses a day with rush hours or several trips with an error
+  code, and a ride limit has to be written as a delivery deadline.
 - There are no time-of-day truck bans and no multi-day trips with daily rest.
 
-The full list and the plans are in [docs/limitations.md](docs/limitations.md).
+The full list and the roadmap are in [docs/limitations.md](docs/limitations.md).
 
 ## Documentation
 
 | Document | About |
 | --- | --- |
-| [docs/reading.md](docs/reading.md) | five minutes: the decision, which method when, the synthetic plant shift, what the repository does not contain (Russian, English close) |
+| [docs/reading.md](docs/reading.md) | a five-minute read: the decision, which method to use when, the synthetic plant shift, what the repository does not contain (Russian, English summary) |
+| [docs/investor.md](docs/investor.md) | an investor's note: the problem the engine solves, why to start with plan verification, sourced market figures, risks (Russian, English summary) |
+| [docs/kamaz.md](docs/kamaz.md) | KAMAZ Digital and «Chelnok» from public sources: what the engine could add, how to measure it, a pilot protocol (Russian) |
 | [docs/cargo-vrp.md](docs/cargo-vrp.md) | freight VRP: model, algorithms, input in coordinates, route sheets, scenarios (Russian, English summary) |
 | [docs/trucking-ru.md](docs/trucking-ru.md) | Russian freight practice and how each rule maps onto the model (Russian, English summary) |
 | [docs/industrial-transport.md](docs/industrial-transport.md) | in-plant transport: moves between workshops on request, staff shuttles, line feeding; what the model covers (Russian) |
@@ -429,15 +453,15 @@ The full list and the plans are in [docs/limitations.md](docs/limitations.md).
 | [docs/benchmark-protocol.md](docs/benchmark-protocol.md) | how numbers are published |
 | [docs/benchmarks/](docs/benchmarks) | tables of every experiment |
 | [docs/darp-kernel.md](docs/darp-kernel.md) | the passenger DARP kernel |
-| [docs/limitations.md](docs/limitations.md) | scope and plans |
+| [docs/limitations.md](docs/limitations.md) | scope and roadmap |
 | [benchmark/instances/README.md](benchmark/instances/README.md) | where the benchmark instances come from |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each version |
 
 ## License and legal notes
 
-The code is under the MIT licence, see [LICENSE](LICENSE). Written by Dmitrij
-Konkov ([GitHub](https://github.com/KonkovDV)). How to cite:
-[CITATION.cff](CITATION.cff).
+The code is under the MIT licence (see [LICENSE](LICENSE)). It is written by
+Dmitrij Konkov ([GitHub](https://github.com/KonkovDV)); citation metadata are
+in [CITATION.cff](CITATION.cff).
 
 - The benchmark instances in `benchmark/instances/` belong to their authors
   and are kept unchanged, so that every published result can be checked on
@@ -446,6 +470,9 @@ Konkov ([GitHub](https://github.com/KonkovDV)). How to cite:
   [benchmark/instances/NOTICE.md](benchmark/instances/NOTICE.md).
 - OR-Tools, the MIP solvers and other dependencies are installed from their
   own sources under their own licences.
+- The glass effect on the site's menu and buttons reuses the material values of
+  [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)
+  (MIT, © 2026 Bilal Abdullah Gürşen), ported to CSS.
 - Examples and generated days are synthetic: random points, made-up names.
   The repository holds no personal data and no data of any organisation.
 - This is an independent project built from public sources. It is not
@@ -454,5 +481,5 @@ Konkov ([GitHub](https://github.com/KonkovDV)). How to cite:
   to their owners and appear only as references to publications.
 - The legal rules in [docs/trucking-ru.md](docs/trucking-ru.md) are described
   as model constraints as of November 2026, not as legal advice. The engine
-  helps plan a trip; keeping to the drivers' working-time rules and releasing
-  a vehicle onto the road remain the carrier's duty.
+  helps plan a trip; complying with drivers' working-time rules and clearing a
+  vehicle for the road remain the carrier's responsibility.

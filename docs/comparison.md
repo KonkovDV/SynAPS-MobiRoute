@@ -135,8 +135,9 @@ OR-Tools получает матрицы времени и стоимости н
   кодом ошибки. Перерыв водителя диспетчер считает и при вставке, и внутри
   переоптимизации: поиск стартует с уже пройденного времени за рулём (лемма
   1c), а принятый план ещё раз проходит верификатор исходного дня. Ядро на
-  Rust этого смещения не получает, поэтому такой снимок считает эталон на
-  Python. OR-Tools перерыва не знает и такой день отклоняет.
+  Rust этого смещения не получает, поэтому такой снимок
+  пересчитывает код на Python. Базовая конфигурация OR-Tools в этом репозитории перерывов не
+  задаёт и такой день отклоняет (интервалы перерывов в OR-Tools есть).
 
 ## Источники
 
@@ -201,7 +202,8 @@ vehicle-type assignment and route merges in the Rust kernel, and rush hours
 and reloads in the live dispatcher. Since 0.7 the dispatcher plans drivers'
 breaks from the driving already done. Since 0.7.1 the re-optimisation search
 starts from that counter (Lemma 1c); the original day is verified again
-before a proposal is kept. OR-Tools has no break and refuses that day. The
+before a proposal is kept. The OR-Tools baseline here sets no breaks (OR-Tools
+has break intervals) and refuses that day. The
 Rust kernel has no argument for the offset, so that snapshot is repaired in
 Python.
 Split breaks and rush hours have run in the kernel since 0.6, with the same

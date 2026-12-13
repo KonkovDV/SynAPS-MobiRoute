@@ -39,9 +39,13 @@ next. A short reading for someone outside the field is
   waiting included, as working time does. Not modelled: daily driving
   extended to 10 h twice a week (art. 6 of the EU regulation); weekly and fortnightly driving limits; the meal break of the
   Labour Code (art. 108), which is not working time; daily and weekly rest
-  between shifts; tachograph data. The rest is one contiguous block in one
-  gap between two stops, before or after that gap's drive (whichever keeps
-  both stints within the limit). It may use idle time of the gap only if the
+  between shifts; tachograph data. A route gets at most one rest (whole or
+  split). A route that needs two, such as legs of 200, 200 and 140 minutes
+  with $D$ = 270, is legal but rejected: no single cut leaves both stints
+  within $D$, and the verifier returns a `DRIVING` certificate with the
+  minutes over the limit at the best cut (70 here). The rest is one
+  contiguous block in one gap between two stops, before or after that gap's
+  drive (whichever keeps both stints within the limit). It may use idle time of the gap only if the
   driver is free to rest there (queueing at a gate is not a break). These are
   engineering constraints, not legal advice: check a configuration against
   the regulations in force and the company's local acts.
@@ -50,6 +54,10 @@ next. A short reading for someone outside the field is
   required details by Order No. 390 of 28.09.2022). Vehicle and driver data,
   odometer readings and the medical and technical pre-trip checks stay in
   the accounting system.
+* With `time_cost = "operating"` the hourly rate is charged on driving and
+  on service at stops, reload stops included. Loading at the start depot
+  counts in the shift and in the shift cap but is not charged; with
+  `time_cost = "duty"` the whole shift is.
 * Multi-trip days need reload stops created up front
   (`model.add_reload_stops`); a stop is a copy of the depot, and reloading
   takes a fixed time whatever the load.
@@ -84,8 +92,8 @@ next. A short reading for someone outside the field is
   suffix that only a fresh driver could drive. A proposal is kept when the
   verifier accepts the day and the verified cost falls. The Rust kernel has
   no argument for that offset, so this snapshot is repaired in Python.
-  OR-Tools
-  has no break variable and that policy refuses the day. Multi-trip days and
+  The OR-Tools
+  baseline sets no driver break, so that policy refuses the day. Multi-trip days and
   time-dependent travel are refused too. Ride limits have to be written as
   delivery deadlines, and vehicles idle where they finish instead of
   repositioning.
@@ -137,11 +145,21 @@ next. A short reading for someone outside the field is
   exact for the routes the search visited, an estimate for the full problem.
   No pricing subproblem is solved, so a route outside the pool can change
   them, and the LP value over the pool is not a lower bound for the problem.
-  A rent is a marginal rate of the relaxation, not a forecast: on the Chelny
-  day the rents of own vans and trucks are 2,104 and 5,378 while solving
-  again with one more unit saves 641 and 2,160. Degenerate LPs have many
-  optimal duals; the one closest to the removal savings is a convention,
-  stated in the formulation, not the only valid price list.
+  A rent bounds from above how fast one more unit lowers the relaxation's
+  value; it equals that rate when the optimal dual is unique. It is not a
+  forecast: on the Chelny day the rents of own vans and trucks are 2,104 and
+  5,378 while solving again with one more unit saves 641 and 2,160.
+  Degenerate LPs have many optimal duals; the one closest to the removal
+  savings is a convention, stated in the formulation, not the only valid
+  price list. On one random instance the reported rent is 58.79 while the
+  relaxation falls by 28.12 per unit, so the gap between the two can be
+  large.
+* The live dispatcher's closing check re-times each driven sequence on the
+  static day. It shows that every route has a legal schedule, not that the
+  times the dispatcher announced, and the places it chose for breaks, were
+  that schedule. Release times are input to the dispatch replay, not a rule
+  of the static check. The planned pickup time in a decision can move later
+  within the order's window as other orders are inserted.
 
 ## Paratransit kernel
 

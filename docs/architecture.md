@@ -163,7 +163,9 @@ properties, with Hypothesis feeding the verifier arbitrary plans.
   `prices.md`.
 * `mobiroute vrp-dispatch --day plant --policy insertion+alns` →
   `realtime.Dispatcher.run` → per order `_insert` (≈0.1 ms), every 30 min
-  `snapshot` → `alns.solve(initial=current plan)` → apply if better.
+  `snapshot` → `alns.solve(initial=current plan)` → `_apply_if_breaks_hold`:
+  the proposal replaces the plan only when the original day verifies and its
+  verified cost falls; the reported gain is that fall.
 * `mobiroute vrp-dispatch --day plant --rests` → per order `_insert` with
   the driving done so far (`_driver`) → `_place` puts the break into the
   part not yet driven (Lemma 1c: whole, or 15 + 30 using a planned wait).

@@ -3,13 +3,149 @@
 ## Unreleased
 
 ### Added
+- `mobiroute vrp-verify --instance day.json --plan plan.json` checks a plan
+  from this engine or from any other system and names the rules it breaks,
+  in Russian or English (`--lang`); `--out-dir` also writes `verdict.json`.
+  The plan has the shape of the `solution.json` that `vrp-solve` writes:
+  vehicle types and orders by id, stops by node index. A route with no
+  schedule comes with its certificate in plain words: the stops, the window
+  bounds (as `HH:MM` on a day counted in minutes from midnight) and the
+  service and drive minutes of each leg on the route's own profile.
+  `Solution.from_json` refuses a file that is not a plan and names a code
+  (`PLAN_JSON_INVALID`, `PLAN_UNKNOWN_VEHICLE_TYPE:…`,
+  `PLAN_UNKNOWN_ORDER:…`) and reads a plan that breaks a rule as it is, for
+  the verifier to judge. Exit codes: 0 when the plan keeps every rule and
+  serves every mandatory order, 3 when it keeps every rule but leaves a
+  mandatory order without a vehicle, 2 when it breaks a rule or the input is
+  refused. `examples/transfer.json` with `transfer-plan.json` is the README
+  example, and a test checks that the README shows what the command prints.
 - `docs/reading.md`: a five-minute reading of the decision, the method chosen
   by size and answer time, the synthetic plant shift (seed 11) and the limits.
   The public job description of KAMAZ Digital's algorithmic programmer role is
   mapped onto files, including the parts that description asks for and this
-  repository does not have. The site opens on the same three points. No
-  library change. The fast suite is 735, because the claim check reads the
-  new guide.
+  repository does not have. The site opens on the same three points.
+- `docs/kamaz.md`: what KAMAZ Digital's demand-responsive transport platform
+  "Chelnok" does according to its developer's public cases, which of those
+  tasks this engine covers, and how a pilot would measure the effect. The
+  effect figures quoted are the developer's own; the engine has not run on
+  KAMAZ data, so the document claims no saving. `docs/investor.md`: what is
+  here, what is missing and what to check before investing time or money;
+  market figures carry a source and a date, estimates are marked as such.
+
+### Fixed
+- A `DRIVING` certificate could report a deficit of zero or less. When no
+  rest position leaves both stints within the limit because the legs step
+  over the admissible band (200, 200 and 140 minutes with a 270-minute
+  limit), the deficit was the longest leg minus the limit, −70 minutes here.
+  It is now the longer stint of the best cut minus the limit, 70 minutes,
+  which is positive by construction. Given the route's vehicle type,
+  `describe()` reads a depot window with the shift that bounds it, as
+  `route_arcs` does.
+- Inputs that slipped past the checks or ended in a traceback are refused with
+  a code: times so large that the Bellman–Ford sums overflowed to −inf, so
+  that an impossible plan came out feasible (`VRP_MATRIX_VALUE`,
+  `VRP_NODE_WINDOW_INVALID`); a split break whose counter-resetting part is
+  the shorter one (`VRP_BREAK_SPLIT_INVALID`); a fractional fleet in the
+  Solomon, Li & Lim and VRPLIB readers and a missing VRPLIB demand; a
+  misspelt key in geo or JSON input (`GEO_UNKNOWN_FIELD`,
+  `VRP_JSON_UNKNOWN_FIELD`), which loaded the day without the rule it named;
+  a string where a list belongs (`"banned_types": "van"` banned the letters
+  v, a and n); NaN or infinite speeds, radii and vehicle attributes, with
+  which a weight limit or a zone silently matched nothing. A vehicle type with
+  trips and nothing to carry no longer fails its own model check.
+- Exact model (`solve_exact`): a window narrower than one grid step, lying
+  between two grid points, was clamped to the grid point of its opening, so
+  the model could visit the node outside its window; on that grid the unit now
+  cannot serve the node. A day whose depot never closes had its horizon at
+  the latest finite bound, and a route coming back later read as infeasible;
+  `open_day_horizon` bounds the return by window openings, services and the
+  longest legs. A delivery with no service and no leg after its pickup could
+  be taken first at the same minute; a pair now keeps one grid step. A shift
+  cap that even an idle unit breaks (the end depot opens too late) made the
+  whole model infeasible; it now binds only a used unit.
+- OR-Tools baseline: demands were rounded to the nearest unit while
+  capacities were rounded down (1.005 at scale 100 gave 100), so an accepted
+  load could overfill in real numbers; demands now round up. The baseline
+  shares the open-day horizon, and its shift cap binds only a used vehicle
+  when even staying home would break it. The run status is named by the
+  installed OR-Tools: a table copied from an older version read a
+  time-limited run that had found a plan as `FAIL`.
+- ALNS: the local-search polish ranks moves by arc cost and could give back
+  part of the gain; a polished plan is now kept only when it is not worse. A
+  seed outside 0..2⁶⁴−1 raises `ALNS_SEED_INVALID`, where the Rust kernel
+  refused it and the Python reference masked it to 64 bits; the CLI checks
+  `--seed` before it starts.
+- Local search counts the loading time at the start depot before the first
+  leg, as `RouteState` and the verifier do, and stays off when time is paid
+  as duty time, where a shorter route can wait longer and cost more.
+- Regret repair, in Python and in the Rust kernel: an order with fewer
+  routes than the regret level counted each missing one at 10¹⁵, so among
+  orders with a single route left the cheapest went first, optional or not.
+  With one van that carries one order at a time, an optional order took the
+  van and both must-serve orders stayed out (2·10⁹ + 50 instead of
+  10⁹ + 560), and ALNS never left that plan. Leaving an optional order out is
+  now one more option at its penalty; a must-serve order keeps the old value,
+  so days where every order must be served are repaired exactly as before.
+- Insertion, in Python and in the Rust kernel: the first order on an unused
+  vehicle pays the whole route. The start-to-end leg that every candidate
+  subtracts was not added back, so opening a vehicle whose start and end
+  depots differ looked cheaper by that leg.
+- Live dispatcher. A vehicle still at its depot gets the depot's loading time
+  before its first leg, as in the static model, and its shift cap runs from
+  the start of that service. The load on board counts the collections already
+  made, which ride to the end depot, and the depot deliveries loaded at the
+  start. A depot delivery goes only to a vehicle that has not driven off: its
+  goods wait at the depot and live dispatch has no reload stops, and the
+  refusal says so. Every re-optimisation proposal, with or without a rest
+  rule, is timed on the original day and kept only when the verifier accepts
+  the whole day and its cost falls; the reported gain is that fall. Without a
+  rest rule the snapshot's own saving used to be applied and reported, though
+  the snapshot prices an emptied route at nothing while the vehicle still
+  drives home. A vehicle whose shift is over and that has nothing left to do
+  leaves the snapshot, as do idle vehicles that could no longer leave the
+  depot.
+- Prices: a must-serve order left out of the plan (penalty 10⁹) widened the
+  tolerance of `Prices.tight` and of the optimal face by 100 money units;
+  such penalties now stay out of that scale (`Prices.left_out`). The rent is
+  described as what it is: −v_k of the dual returned, an upper bound on the
+  fall of the LP value per extra unit, and the exact rate only when the
+  optimal dual is unique. The report's label says so.
+- `benchmark/mutation_smoke.py` counted a mutant whose pattern had gone from
+  the source as killed, so a refactor could keep "12 of 12" without
+  running a test; such a mutant is now reported and fails the run. Files
+  get their own text back instead of a `git checkout`, which also threw
+  away uncommitted edits.
+
+### Changed
+- Docs: the rest rule in the formulation says that the model allows one rest
+  per route while the regulations allow more, so a legal route that needs two
+  rests is rejected here; the shift-cap lemma starts at the later of the
+  depot opening and the shift start; set partitioning keeps $y_r$ for orders
+  with their own penalty. `docs/limitations.md` adds the one-rest limit, what
+  operating time charges, how far a rent can be from the saving of one more
+  unit, and what the dispatcher's closing check shows and does not show.
+- Site. The first screen states the decision and four numbers. Navigation,
+  the play button and the copy buttons sit on a translucent layer; only
+  floating controls get it, and it turns solid under
+  `prefers-reduced-transparency`, without `backdrop-filter`, with more
+  contrast and in forced colours. The benchmark strip uses one hue from light
+  to dark, and the fleet map is split into small multiples, one panel per
+  vehicle class on a shared scale. A figure of the
+  architecture replaces the five-step list: the solvers on one side, the
+  verifier on the other, and only vehicle types and stop orders crossing
+  between them. In the lab an infeasible plan shows its certificate as a
+  waterfall: each condition of the negative cycle adds or takes away minutes,
+  merged legs count as one step, and the outlined sum bar is the shortfall;
+  the map labels only the stops whose windows or ride limit are in the cycle.
+  The Russian page has a Russian timeline of time windows. New social card.
+- Rust kernel 0.7.0: `VrpKernel` takes the cost of leaving each order out.
+  The bridges check 0.7 (`KERNEL_ABI`, `NATIVE_ABI`), so an older build is
+  ignored rather than misread.
+- Recomputed: the dispatch table and the site data. On the seed-5 plant day,
+  insertion with ALNS passes now accepts 120 orders, as insertion alone does,
+  instead of 118, and its day costs 0.2% less than insertion's; on seed 9
+  it accepts 160 of 200 instead of 159, at 0.7% less. The other rows keep
+  their values and only the timings move. The fast suite is 814.
 
 ## 0.7.1 — 2026-11-15
 

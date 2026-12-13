@@ -7,6 +7,7 @@ customers, passengers or orders.
 
 | File | What |
 | --- | --- |
+| [transfer.json](transfer.json), [transfer-plan.json](transfer-plan.json) | the example from the README: one truck, one transfer, and a plan that has no legal schedule; `mobiroute vrp-verify --instance examples/transfer.json --plan examples/transfer-plan.json` prints its certificate and exits 2 |
 | [chelny-day.geo.json](chelny-day.geo.json) | a delivery day in Naberezhnye Chelny, format `mobiroute.vrp.geo.v1`: one warehouse, three suppliers, 45 orders (deliveries from the warehouse and supplier-to-customer transfers) in morning, midday and afternoon slots; own and hired vans and trucks, the 4.5 h / 45 min rest rule, two trips for own vans |
 | [make_chelny_day.py](make_chelny_day.py) | the generator of that file: points uniformly at random inside the city's bounding box, names marked "условн." (conventional), seed 1 |
 
