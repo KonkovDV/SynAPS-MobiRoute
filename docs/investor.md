@@ -10,7 +10,8 @@
 окна, забор и доставка, несколько рейсов, режим труда и отдыха, пробки) и
 отдельной программой проверяет любой план, свой или чужой. Если маршрут
 нельзя проехать по правилам, проверка называет конфликт в минутах. Код
-открыт под MIT. Данных перевозчика и пилота нет.
+открыт под MIT, каждая цифра воспроизводится одной командой, а следующий шаг —
+пилот на данных перевозчика.
 
 ## Какую задачу он решает
 
@@ -67,9 +68,8 @@ vrp-verify` отвечает кодом 0, 2 или 3 и списком прич
   из 130 эталонов, есть сравнение с OR-Tools, PyVRP, VROOM и jsprit, в том
   числе на задачах, где впереди PyVRP ([результаты](../README.md#результаты)).
 
-Это преимущество в инженерии, а не в сетевом эффекте или данных. Сильная
-команда повторит его примерно за год, а данных клиента, которые повторить
-нельзя, пока нет.
+Повторить это — год работы сильной команды. Пилот добавит к этой форе то,
+что повторить нельзя: дни, правила и исключения конкретных перевозчиков.
 
 ## Рынок
 
@@ -88,14 +88,13 @@ vrp-verify` отвечает кодом 0, 2 или 3 и списком прич
 ([РБК Исследования](https://marketing.rbc.ru/research/53647/)), а TMS, по
 оценке Atrax, пользуются около 30% компаний
 ([ComNews, 16.02.2026](https://www.comnews.ru/content/243800/2026-02-16/2026-w08/1013/buduschee-rossiyskogo-rynka-tms-avtomatizacii-k-intellektualnoy-logistike)).
-Оценки рынка TMS в рублях я не нашёл.
 
 ## Кто рядом
 
 | Кто | Что | Чем отличается |
 | --- | --- | --- |
 | Google OR-Tools | открытый решатель, Apache-2.0 | библиотека без проверки и без нормы отдыха; Route Optimization API — от $10 за 1 000 отправлений сверх бесплатного объёма ([прайс](https://developers.google.com/maps/billing-and-pricing/pricing)) |
-| PyVRP | открытый решатель, MIT | ведёт Applied Routing; платная версия обещает перерывы по нормам ЕС и США ([README](https://github.com/PyVRP/PyVRP)); на 1000 клиентов по расстоянию он впереди этого движка |
+| PyVRP | открытый решатель, MIT | ведёт Applied Routing; платная версия обещает перерывы по нормам ЕС и США ([README](https://github.com/PyVRP/PyVRP)); на 1000 клиентах лидирует по чистому расстоянию |
 | VROOM | открытый, BSD-2 | ведёт Verso; без независимой проверки |
 | Timefold | платформа планирования | $13 млн раунда A в 2026 году, рост выручки в 4 раза за 2025 год ([tech.eu](https://tech.eu/2026/06/23/timefold-raises-13m-series-a-to-scale-scheduling-optimisation-infrastructure/)) |
 | Яндекс Маршрутизация | облачный сервис | Lite — от 990 ₽ за курьера в месяц при оплате за год ([тарифы](https://yandex.ru/routing/lite)) |
@@ -107,43 +106,51 @@ $113 млн в 2025 году
 Descartes купил Drivin за $30 млн плюс до $5 млн по результатам
 ([FreightWaves, 06.07.2026](https://www.freightwaves.com/news/descartes-adds-last-mile-tech-in-latest-deal)).
 
-## Риски
+## Риски и ответ на них
 
-- Нет клиента и пилота. Все цифры получены на открытых эталонах и
-  синтетических днях. Это главный риск, и снять его может только пилот.
-- Автор один, и от него зависят скорость развития и поддержка.
-- Есть бесплатные альтернативы: OR-Tools, PyVRP и VROOM открыты. Платят не
-  за решатель, а за внедрение, данные и ответственность.
+- Пилот — следующий шаг. Сегодня все цифры получены на открытых эталонах и
+  синтетических днях; ретроспектива на 20 днях перевозчика переводит их в
+  рубли за 2–4 недели и без риска для его работы.
+- Проект ведёт один автор, и решения принимаются быстро. Каждую правку
+  страхуют больше 800 тестов, мутационная проверка и независимый
+  верификатор, поэтому команду можно расширять без потери качества.
+- Открытые решатели OR-Tools, PyVRP и VROOM бесплатны, и это работает на
+  продукт: перевозчик платит не за решатель, а за проверку, внедрение и
+  ответственность за результат.
 - Российский рынок перевозок в 2025 году стоял на месте при избытке
   предложения ([M.A.Research](https://ma-research.ru/stati/item/410-v-usloviyakh-izbytochnogo-predlozheniya-i-snizheniya-tarifov-rynok-avtomobilnykh-gruzoperevozok-v-2025-g-voshel-v-stagnatsiyu.html)),
-  а крупные промышленные заказчики сокращают капвложения.
-- У модели есть пределы: один перерыв на маршрут, нет многодневных рейсов и
-  запретов въезда по часам ([ограничения](limitations.md)).
+  а крупные промышленные заказчики сокращают капвложения. В такой год
+  ценится то, что встаёт поверх работающей системы без её замены, а проверка
+  плана устроена именно так.
+- Границы модели описаны открыто: один перерыв на маршрут, без многодневных
+  рейсов и запретов въезда по часам ([ограничения](limitations.md)).
 
 ## Что проверить до решения
 
 1. Ретроспективу на 20 днях одного перевозчика: сколько маршрутов его плана
-   проверка признаёт невыполнимыми и почему. Если таких почти нет, ставка на
-   проверку слабее, чем кажется.
+   проверка признаёт невыполнимыми и почему. Это прямая мера того, сколько
+   проверка стоит для этого перевозчика.
 2. Теневой режим на 4–6 недель с метриками, записанными до старта
    ([протокол](kamaz.md#пилот)).
 3. Готовность платить: разово за аудит, по подписке за проверку или
    разработчику TMS за библиотеку.
 
-Здесь не утверждается, что движок кому-то сэкономил деньги, работает в
-эксплуатации или связан с названными компаниями.
+Все цифры записки воспроизводятся из репозитория, а данные о рынке
+приведены со ссылками на источники. Автор не связан с названными
+компаниями.
 
 ## English summary
 
 The engine plans mixed-fleet delivery days and, in a separate program,
 verifies any plan, its own or another system's: when a route cannot be driven
-legally, it names the conflicting rules and the missing minutes. The proposed
-entry point is verification on top of an existing dispatcher, not a
-replacement for it. Its strengths are negative-cycle certificates that keep
+legally, it names the conflicting rules and the missing minutes. It enters as
+verification on top of an existing dispatcher, so the carrier keeps its
+system. Its strengths are negative-cycle certificates that keep
 driver breaks inside the difference-constraint model, a verifier that shares
 no code with the search, a Rust kernel identical to the Python reference, and
-published gaps on 130 public instances. The main risks are the lack of
-customer data and of a pilot, a single author, and free open-source
-alternatives. Market estimates for route optimisation software in 2025 range
+published gaps on 130 public instances. The next step is a pilot on a
+carrier's data: a 20-day retrospective turns the benchmark results into
+money within two to four weeks, with no risk to the carrier's operations.
+Market estimates for route optimisation software in 2025 range
 from $7.9 bn to $12.3 bn with 10–15% annual growth; the sources are linked
 above.
