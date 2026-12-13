@@ -208,6 +208,12 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 .bar .fill.alt { background: var(--s2); }
 .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; line-height: 1.25; }
 .bar .v small { display: block; color: var(--muted); font-weight: 400; }
+.ahead { margin-top: 56px; }
+.ahead .bars { margin-top: 0; }
+.ahead .bar { grid-template-columns: minmax(104px, 180px) minmax(0, 1fr) 92px; }
+.ahead .bar .fill { transition: none; }
+.ahead .card .fine { margin-top: 16px; }
+@media (max-width: 560px) { .ahead .bar { grid-template-columns: minmax(0, 1fr) 84px; row-gap: 6px; } .ahead .bar .lbl { grid-column: 1 / -1; } }
 .race .fill { transition: none; }
 .cert { margin-top: 18px; padding: 18px; border-radius: 14px; background: var(--code); font: 13.5px/1.65 var(--mono); white-space: pre-wrap; overflow-x: auto; color: var(--ink); }
 .cert b { color: var(--bad); }

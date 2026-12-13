@@ -11,8 +11,11 @@
 - [Записка для инвестора](investor.md) — задача, рынок с источниками, почему
   начинать с проверки планов, риски и ответ на них.
   [English summary](investor.md#english-summary)
-- [КАМАЗ и «Челнок»](kamaz.md) — задачи по открытым источникам, что даст
-  движок, как измерить эффект, протокол пилота.
+- [KAMAZ Digital и «Челнок»](kamaz.md) — лестница эффекта, расчёт в рублях на
+  открытых ценах, что получает команда платформы, двухнедельный пилот.
+- [Требования перевозок по заявкам](requirements.md) — 52 требования из
+  открытых описаний «Челнока» и норм: что задано в модели, что выражается её
+  полями, что следующим шагом. [English summary](requirements.md#english)
 
 ## Логисту и диспетчеру
 
@@ -25,6 +28,9 @@
   [English summary](trucking-ru.md#english-summary)
 - [Заводской транспорт](industrial-transport.md) — перевозки между цехами по
   заявкам, развозка сотрудников, поставки на линию.
+- [Из таблиц в день](tables.ru.md) — заказы, машины и склады из выгрузки 1С
+  или Excel, колонки и русские заголовки, фактический план номерами заказов.
+  [English](tables.md)
 - [Сравнение с другими решателями](comparison.md) — OR-Tools, VROOM, PyVRP,
   jsprit, Timefold, Яндекс Маршрутизация.
   [English summary](comparison.md#english-summary)
@@ -44,6 +50,12 @@
 - [Протокол замеров](benchmark-protocol.ru.md) — как получаются и
   публикуются числа; [таблицы всех замеров](benchmarks/).
   [English](benchmark-protocol.md)
+- [Сравнение методов и планов](compare.ru.md) — методы движка и планы других
+  систем на одних днях: один верификатор, парные разности, знаковый тест,
+  критерий Уилкоксона, бутстрэп. [English](compare.md)
+- [HTTP-сервис](service.ru.md) — `mobiroute serve` и `Dockerfile`: решить
+  день, проверить любой план, пробы Kubernetes, коды отказов и лимиты.
+  [English](service.md)
 - [Как внести изменения](../CONTRIBUTING.ru.md) и
   [как сообщить об уязвимости](../SECURITY.ru.md).
   English: [contributing](../CONTRIBUTING.md), [security](../SECURITY.md)
@@ -62,9 +74,11 @@ Russian:
 [mathematical formulation](mathematical-formulation.md),
 [architecture](architecture.md), [Rust kernels](native-acceleration.md),
 [DARP kernel](darp-kernel.md), [benchmark protocol](benchmark-protocol.md),
-[limitations](limitations.md). The business documents are in Russian with an
+[limitations](limitations.md), [comparing methods](compare.md),
+[spreadsheet input](tables.md), [HTTP service](service.md). The business documents are in Russian with an
 English summary at the end: [reading guide](reading.md#english),
 [investor note](investor.md#english-summary),
 [freight VRP](cargo-vrp.md#english-summary),
 [Russian trucking](trucking-ru.md#english-summary),
-[comparison](comparison.md#english-summary).
+[comparison](comparison.md#english-summary),
+[requirements map](requirements.md#english).

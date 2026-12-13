@@ -62,6 +62,13 @@ mobiroute vrp-solve --geo examples/chelny-day.geo.json --sheets --lang en --out-
 # check a plan from another system: exit codes 0, 2, 3 and reasons in minutes
 mobiroute vrp-verify --instance examples/transfer.json --plan examples/transfer-plan.json --lang en
 
+# a day from 1C or Excel tables -> the engine's format -> a plan; the method by size and budget
+mobiroute vrp-import --orders examples/csv/orders.csv --vehicles examples/csv/vehicles.csv --depots examples/csv/depots.csv --out out-csv/day.geo.json --lang en
+mobiroute vrp-solve --geo out-csv/day.geo.json --solver auto --sheets --lang en --out-dir out-csv
+
+# the HTTP service next to a platform: GET /healthz, POST /v1/solve, POST /v1/verify
+mobiroute serve --port 8080          # or: docker build -t mobiroute . && docker run -p 8080:8080 mobiroute
+
 # Cordeau a2-16: the exact CP-SAT model and a check of the plan
 mobiroute literature-benchmark --instance benchmark/instances/cordeau/a2-16.txt --out-dir out-a2 --svg
 
@@ -121,7 +128,7 @@ freight model is described in detail in [docs/cargo-vrp.md](docs/cargo-vrp.md)
 | Set partitioning over the route pool (CP-SAT, SCIP, HiGHS, CBC) | recombining routes found so far | over the pool only |
 | The dual of its LP relaxation (GLOP) | prices of orders, rents of vehicle types | for the LP |
 | CP-SAT, one circuit per vehicle | small instances with any constraint of the model | yes |
-| CP-SAT warm-started from the ALNS plan plus a cold run, both deterministic (a pattern from the SynAPS core) | `vrp-solve --solver exact`: a plan never worse than the heuristic one, the same on any machine | when time allows |
+| CP-SAT warm-started from the ALNS plan plus a cold run, both deterministic (a pattern from the SynAPS core) | `vrp-solve --solver exact`: a plan never worse than the heuristic one, the same on any machine; `--solver auto` takes this mode up to 16 orders with at least 10 s of budget on a day without rests, reloads or traffic, ALNS otherwise, and prints why | when time allows |
 | Compact MIP of Furtado, Munari and Morabito (2017) on SCIP, HiGHS, CBC | lower bounds, comparing solvers | yes |
 | OR-Tools Routing (PARALLEL_CHEAPEST_INSERTION + GUIDED_LOCAL_SEARCH) | a baseline for comparison | no |
 | Insertion into the part of a plan not yet driven, with the driver's break under Order No. 160 | orders arriving during the day | no |
@@ -143,6 +150,7 @@ with an error code instead of returning a plan that silently breaks the rule.
 | Rust kernel | faster than the Python reference with bit-identical plans: 10× on VRPTW, 14× on PDPTW, 42× on DARP with ride limits. On a freight day with eight vehicle types it is 5.4×, with rush hours 6.5×, on a day with split breaks 5.5×: the operators still written in Python become the bottleneck there | [vrp-speed](docs/benchmarks/vrp-speed.md) |
 | Profiling | on a 1000-customer instance, fixes guided by a `cProfile` table gave 2.9× more iterations a minute and cut the gap to the best known from 5.75% to 3.4% | [native-acceleration](docs/native-acceleration.md) |
 | Orders during the day | 95% of new orders are answered within 0.3 ms. Under the 4.5 h / 45 min rule the dispatcher places the breaks itself: 3 breaks on the plant day, 119 orders accepted against 120 without the rule, every route verified | [realtime-dispatch](docs/benchmarks/realtime-dispatch.md) |
+| Knowing moves earlier | a synthetic in-plant shift, 140 moves, three days. A move announced 60 minutes before the load is ready cuts the distance by 12–20% and the empty distance by 29–33%; a shift plan in the morning, by 23–27% and 46–55%, and six vehicles serve the same volume instead of nine. Re-optimising without new information gives −4% to +3%: the gain comes from knowing early | [plan-ahead](docs/benchmarks/plan-ahead.md) |
 | Operating rules | a plan made without the 4.5 h / 45 min rule leaves 4–6 routes a day with no room for a break. Two trips cover 60 of 60 stores, one trip only 52–55. A plan made on free-flow speeds runs late on 8–13 routes in rush hour | [rules](docs/benchmarks/rules.md) |
 | Spread over seeds | 19 Solomon R2 and RC2 instances, 5 seeds each; the effect of local search is significant by the Wilcoxon test, p = 0.006 | [seed-study](docs/benchmarks/seed-study.md) |
 
@@ -155,6 +163,7 @@ rerun gives the same costs to the cent; timings depend on the machine.
 
 ```mermaid
 flowchart LR
+  T[CSV tables from 1C and Excel] -->|vrp-import| A
   A[Orders and fleet: JSON, VRPLIB or coordinates] --> G[Matrices: offline, OSRM or Valhalla]
   G --> B[Model and input checks]
   B --> C{Solvers}
@@ -170,6 +179,7 @@ flowchart LR
   R --> V
   V -->|feasible| P[Plan, cost, map, route sheets]
   V -->|infeasible| H[Certificate: conflict and missing minutes]
+  V --> S[Methods and outside plans compared: paired statistics]
 ```
 
 ### Where things are
@@ -188,6 +198,10 @@ flowchart LR
 | Orders during the day, with drivers' breaks | [vrp/realtime.py](src/mobiroute/vrp/realtime.py) |
 | Fleet indicators: empty kilometres, beta, gamma, time on duty | [vrp/kpi.py](src/mobiroute/vrp/kpi.py) |
 | Input in coordinates, route sheets | [vrp/geo.py](src/mobiroute/vrp/geo.py), [vrp/sheets.py](src/mobiroute/vrp/sheets.py) |
+| Input from CSV tables (1C, Excel) | [vrp/tabular.py](src/mobiroute/vrp/tabular.py) |
+| The method for a day's size, budget and rules | [vrp/method.py](src/mobiroute/vrp/method.py) |
+| Methods and outside plans compared with statistics | [vrp/compare.py](src/mobiroute/vrp/compare.py) |
+| HTTP service: plan a day, verify any plan, Kubernetes probes | [service.py](src/mobiroute/service.py), [Dockerfile](Dockerfile) |
 | Benchmark scripts | [benchmark/](benchmark) |
 | Tests | [tests/](tests) |
 
@@ -333,6 +347,27 @@ Russian law requires for every trip. The waybill, with its medical and
 technical checks and odometer readings, is kept in the accounting system, and
 the CSV loads into it as the assignment.
 
+## A pilot on a client's data
+
+Three commands take a client's day from the export to the report:
+
+```bash
+mobiroute vrp-import --orders orders.csv --vehicles vehicles.csv --depots depots.csv --out days/monday.geo.json
+mobiroute vrp-verify --geo days/monday.geo.json --plan client/monday.json --lang en
+mobiroute vrp-compare --day days --methods alns,ortools --plans client=client --reference client --lang en --out-dir out-pilot
+```
+
+`vrp-import` reads tables the way Russian Excel saves them (semicolons,
+decimal commas, Russian headers) and lists the columns it did not read
+([tables](docs/tables.md)). The client's actual plan is written by order
+numbers; the engine's node numbers are not needed. `vrp-verify` checks it by
+the rules the engine's own plans meet. `vrp-compare` re-solves the same days
+with the engine's methods, checks every plan with one verifier and compares
+them with the client's plan: paired differences by day, the sign test, the
+Wilcoxon signed-rank test and a bootstrap interval of the mean
+([comparison](docs/compare.md)). On two or three days the report says
+plainly that there are too few days for a conclusion at 5%.
+
 ## Fleet indicators
 
 Cost says what a day is worth, not how the vehicles were used. Alongside the
@@ -380,7 +415,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 826 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1084 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
@@ -447,7 +482,11 @@ The documents grouped by reader, with links to both languages, are in
 | --- | --- |
 | [docs/reading.md](docs/reading.md) | a five-minute read: the decision, which method to use when, the synthetic plant shift, what the repository does not contain (Russian, English summary) |
 | [docs/investor.md](docs/investor.md) | an investor's note: the problem the engine solves, why to start with plan verification, sourced market figures, risks (Russian, English summary) |
-| [docs/kamaz.md](docs/kamaz.md) | KAMAZ Digital and «Chelnok» from public sources: what the engine could add, how to measure it, a pilot protocol (Russian) |
+| [docs/kamaz.md](docs/kamaz.md) | KAMAZ Digital and «Chelnok»: the effect ladder, a rouble model on public prices, what the platform team gets, a two-week pilot (Russian) |
+| [docs/requirements.md](docs/requirements.md) | 52 requirements of demand-responsive transport from Chelnok's public pages and the rules: what the model sets, what its fields express, what comes next (Russian, English summary) |
+| [docs/tables.md](docs/tables.md) | a day from 1C and Excel tables: columns, Russian headers, cell formats, the actual plan by order numbers |
+| [docs/compare.md](docs/compare.md) | methods and outside plans compared: one verifier, paired differences, the sign test, Wilcoxon, the bootstrap |
+| [docs/service.md](docs/service.md) | the HTTP service and its container: requests and answers, refusal codes, limits, Kubernetes |
 | [docs/cargo-vrp.md](docs/cargo-vrp.md) | freight VRP: model, algorithms, input in coordinates, route sheets, scenarios (Russian, English summary) |
 | [docs/trucking-ru.md](docs/trucking-ru.md) | Russian freight practice and how each rule maps onto the model (Russian, English summary) |
 | [docs/industrial-transport.md](docs/industrial-transport.md) | in-plant transport: moves between workshops on request, staff shuttles, line feeding; what the model covers (Russian) |

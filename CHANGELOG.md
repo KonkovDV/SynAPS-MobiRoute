@@ -3,6 +3,65 @@
 ## Unreleased
 
 ### Added
+- `mobiroute serve` and a `Dockerfile`: the engine as an HTTP JSON service on the
+  standard library. `GET /healthz` for probes, `POST /v1/solve` (`alns`, `exact`
+  or `auto`; `auto` returns the choice and its reason), `POST /v1/verify` for a
+  plan from any system. Every refusal is JSON with a code; limits on the body,
+  the orders, the matrices, the exact model and the time; at most `--max-solves`
+  solves at once, one more is answered 503 `BUSY` with `Retry-After`. No
+  outbound calls, bodies never logged, SIGTERM lets requests in progress finish.
+  The image runs as UID 10001 with no compiler inside.
+- `mobiroute vrp-import --orders --vehicles --depots --out`: a day from three
+  CSV tables as 1C, Excel or a TMS export them (UTF-8, Windows-1251 or
+  UTF-16; `;`, `,` or tab; decimal commas; Russian or English headers) into
+  the geo format `vrp-solve --geo` takes. Columns it does not read are
+  listed; a refused cell is named by table, row and column
+  (`TABLE_BAD_NUMBER:orders:row 7:demand_kg`). `examples/csv` holds a day in
+  Naberezhnye Chelny written the way Russian Excel saves CSV;
+  `docs/tables.md` and `docs/tables.ru.md` list every column.
+- `mobiroute vrp-compare`: methods (`alns`, `ortools`, `exact`) and plans
+  from other systems on the same days. Every plan is re-checked by the
+  verifier and priced by one cost model; each method is paired with the
+  reference by relative differences per day, with the exact sign test, the
+  Wilcoxon signed-rank test (exact up to 25 untied days, otherwise the
+  normal approximation with tie and continuity corrections) and a percentile
+  bootstrap interval of the mean. A solver that refuses a day's rules leaves
+  one skipped cell, not a failed comparison. Report in Markdown (Russian or
+  English) and JSON; `docs/compare.md` and `docs/compare.ru.md`.
+- A plan may give a route's stops by order ids (`"stops": ["101", "109",
+  "109"]`): the first appearance of an order is its first stop, the second
+  its delivery. A carrier's actual routes no longer need this engine's node
+  numbers; `vrp-verify` and `vrp-compare --plans` read both forms.
+- `benchmark/effect.py` prints the units for a reader's own fleet: 1% of the
+  distance and one vehicle with its driver freed for a year.
+- `vrp-solve --solver auto` picks the method by the size of the day and the
+  budget: the exact mode (CP-SAT warm-started from ALNS, the cheapest verified
+  plan kept) up to 16 orders with at least 10 s, ALNS above that size, on a
+  shorter budget, on a day with rests, reloads, traffic or a shift paid from
+  departure to return (rules the CP-SAT model leaves out), or when `--prices`
+  asks for the ALNS route pool. The choice and its reason are printed before
+  the summary. The decision lives in `mobiroute.vrp.method`, so the HTTP
+  service takes the same one; the threshold comes from the exact-vs-ALNS and
+  warm-start studies and is written next to the constants.
+- `benchmark/plan_ahead.py`: three synthetic plant shifts (140 moves, nine
+  vehicles of three types) with moves announced 15, 30, 60 or 120 minutes
+  before the load is ready, or all known in the morning, and the smallest
+  fleet whose shift plan serves as many moves as the baseline. A move known an
+  hour ahead cuts the distance by 12–20% and the empty distance by 29–33%; the
+  shift plan, by 23–27% and 46–55%, with six vehicles instead of nine.
+  Re-optimising without new information moves the distance by −4% to +3%.
+  Table: `docs/benchmarks/plan-ahead.md`.
+- `benchmark/effect.py` scales those shifts to a plant fleet in rubles from
+  public unit costs (fuel, driver hours, vehicle prices of December 2026);
+  `--vehicles` and `--km-per-shift` change the fleet. It is a model, labelled
+  as such wherever it is quoted.
+- `docs/requirements.md`: 52 requirements of demand-responsive transport
+  taken from Chelnok's public pages and the Ministry of Transport's rules,
+  each mapped onto the model with a status: set in the model and checked by
+  the verifier (27), expressed with existing fields (12), the next step (9),
+  a job of a neighbouring system (4).
+- Site: the effect ladder on the dispatch section (distance by lead time,
+  mean of three shifts with the range), with the fleet and the rouble model.
 - Russian versions of the engineering documents: the mathematical
   formulation, architecture, limitations, the Rust kernels, the DARP kernel,
   the benchmark protocol, CONTRIBUTING and SECURITY. Headings keep the
@@ -42,6 +101,13 @@
   market figures carry a source and a date, estimates are marked as such.
 
 ### Fixed
+- `vrp-solve --solver auto` sent a small day with driver rests, reload stops,
+  time-of-day traffic or a shift paid from departure to return to the exact
+  mode, which refuses those rules (`EXACT_REST_RULES_UNSUPPORTED`). Such a
+  day now goes to ALNS, and the printed reason names the rule.
+- The exact mode lived in two copies (the CLI and the comparison); it is one
+  function now, `mobiroute.vrp.exact.solve_exact_mode`, which also refuses a
+  day the CP-SAT model does not take before the ALNS start instead of after.
 - A `DRIVING` certificate could report a deficit of zero or less. When no
   rest position leaves both stints within the limit because the legs step
   over the admissible band (200, 200 and 140 minutes with a 270-minute
@@ -126,6 +192,32 @@
   away uncommitted edits.
 
 ### Changed
+- `docs/kamaz.md` after an open-source review: the rouble effect is called
+  the model's value of early order information, with units for any fleet and
+  no comparison to NefAZ's fleet (its 150 units include cranes and forklifts);
+  fines and working-time violations apply to shifts on public roads, in-plant
+  transport follows the plant's own rule; the model's one rest per route is
+  named as stricter than the norm; the two-week stage is a retrospective, and
+  the fleet effect is measured by alternating shifts or days rather than by
+  workshops; the vendor's case figures carry their caveats (baseline taken
+  during the rollout, no control group), the staff buses are a contractor's
+  (not shift-work buses), the 2026 status of «По пути» comes from city data;
+  Order No. 160 is quoted point by point; the e-waybill note covers one legal
+  entity against subsidiaries; Yandex Routing is given at both tariffs.
+- `docs/industrial-transport.md` and `docs/requirements.md`: «Челнок Карго»,
+  staff buses run by a contractor, and the rest rule worded as in point 11 of
+  Order No. 160 (a rest of at least 45 min no later than 4 h 30 min of
+  driving).
+- `docs/kamaz.md` rewritten around the effect: the ladder from the
+  plan-ahead benchmark, the rouble model with its sources, what the platform
+  team gets (each item a command), OR-Tools in the configuration of KAMAZ
+  Digital's public Habr article against ALNS at equal time, a two-week pilot,
+  and company facts brought up to date (ownership 99.83%, chief executive
+  since 23.10.2026, revenue 2021–2024, nine-month 2026 results of KAMAZ).
+- `docs/reading.md`: the vacancy was published on hh.ru on 10.11.2026 (the
+  20.10 date was the record's creation on h.careers); the mapping table now
+  points at `--solver auto`, `vrp-compare`, `vrp-import`, `mobiroute serve`
+  and the requirements map.
 - `vrp-solve` prints its summary in the language of `--lang`, Russian by
   default, as `vrp-verify` does: the verdict, the method, the empty
   kilometres and mileage utilisation, and the mandatory orders left out.
