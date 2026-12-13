@@ -22,6 +22,7 @@ Modules
 ``model``        frozen instance data with validation; rests, reload stops, speed profiles
 ``io``           Solomon, Li & Lim, Sartori-Buriol, Cordeau readers; JSON format
 ``geo``          coordinates in: offline great-circle or OSRM road matrices
+``tabular``      orders, vehicle types and depots from CSV tables (1C, Excel) into a geo day
 ``schedule``     difference constraints, Bellman-Ford, certificates, the dispatcher's schedule
 ``traffic``      time-dependent travel (FIFO arrival function and its inverse)
 ``insertion``    O(1) insertion tests and regret-k repair (reference implementation)
@@ -38,6 +39,7 @@ Modules
 ``lateness``     minimal-lateness schedules (bisection and LP)
 ``realtime``     live dispatch simulator and policies
 ``verify``       independent verifier
+``compare``      methods and outside plans on the same days: verified, paired statistics
 ``sheets``       route sheets (CSV, Markdown) from a verified plan
 ``kpi``          fleet indicators: empty kilometres, mileage and load utilisation, time on duty
 ``generators``   synthetic cargo, DC, shuttle and plant days

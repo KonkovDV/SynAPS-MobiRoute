@@ -211,6 +211,64 @@ def main(argv: list[str] | None = None) -> int:
     vv.add_argument("--lang", choices=["ru", "en"], default="ru", help="language of the report")
     vv.add_argument("--out-dir", type=Path, default=None, help="also write verdict.json here")
 
+    im = sub.add_parser(
+        "vrp-import",
+        help="Orders, vehicle types and depots from CSV tables (1C, Excel) into a geo day",
+        epilog="The tables, their Russian or English headers and cell formats are "
+        "described in mobiroute.vrp.tabular and shown in examples/csv. "
+        "exit status: 0 written; 2 a table or a cell was refused (the code names it)",
+    )
+    im.add_argument("--orders", type=Path, required=True, help="orders table (CSV)")
+    im.add_argument("--vehicles", type=Path, required=True, help="vehicle types table (CSV)")
+    im.add_argument("--depots", type=Path, required=True, help="depots table (CSV)")
+    im.add_argument("--name", default=None, help="name of the day (default: the orders file name)")
+    im.add_argument(
+        "--dimensions",
+        default=None,
+        help="capacity dimensions in order, comma-separated (default: the capacity "
+        "columns of the vehicle table)",
+    )
+    im.add_argument("--currency", default="RUB", help="currency of costs on route sheets")
+    im.add_argument("--out", type=Path, required=True, help="the geo JSON to write")
+    im.add_argument("--lang", choices=["ru", "en"], default="ru", help="language of the summary")
+
+    cp = sub.add_parser(
+        "vrp-compare",
+        help="Methods and outside plans on the same days: verified, paired, with statistics",
+        epilog="Every plan is re-checked by the verifier. Paired relative differences "
+        "against the reference, the sign test, the Wilcoxon signed-rank test and a "
+        "bootstrap interval of the mean. exit status: 0 the comparison is written; "
+        "2 the input was refused",
+    )
+    cp.add_argument(
+        "--day",
+        type=Path,
+        action="append",
+        required=True,
+        help="a day: JSON, a literature file or a .geo.json (offline matrices); a "
+        "directory adds every such file in it; repeat for more days",
+    )
+    cp.add_argument(
+        "--methods",
+        default="alns,ortools",
+        help="comma-separated: alns, ortools, exact; empty to compare outside plans only",
+    )
+    cp.add_argument(
+        "--plans",
+        action="append",
+        default=[],
+        metavar="LABEL=DIR",
+        help="plans from another system: DIR holds one plan JSON per day, named after "
+        "the day file or the day's name; repeat for more sources",
+    )
+    cp.add_argument("--reference", default=None, help="method or label the others are paired with")
+    cp.add_argument("--time-limit", type=float, default=10.0, help="seconds per method and day")
+    cp.add_argument("--iterations", type=int, default=None)
+    cp.add_argument("--seed", type=_seed, default=1)
+    cp.add_argument("--exact-cap", type=int, default=30, help="the exact method skips larger days")
+    cp.add_argument("--lang", choices=["ru", "en"], default="ru", help="language of the report")
+    cp.add_argument("--out-dir", type=Path, required=True)
+
     rt = sub.add_parser(
         "vrp-dispatch", help="Replay a day of live orders through a dispatch policy"
     )
@@ -497,6 +555,12 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "vrp-dispatch":
         return _vrp_dispatch(args)
 
+    if args.cmd == "vrp-import":
+        return _vrp_import(args)
+
+    if args.cmd == "vrp-compare":
+        return _vrp_compare(args)
+
     return 1
 
 
@@ -695,6 +759,158 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         print(log_safe(line))
         return EXIT_INCOMPLETE
     return EXIT_OK
+
+
+def _vrp_import(args: argparse.Namespace) -> int:
+    """Three CSV tables to one ``mobiroute.vrp.geo.v1`` day; columns left out are listed."""
+    from mobiroute.vrp.tabular import to_geo
+
+    ru = args.lang == "ru"
+    dims = None if args.dimensions is None else [d.strip() for d in args.dimensions.split(",")]
+    imported = to_geo(
+        args.orders,
+        args.vehicles,
+        args.depots,
+        name=args.name or args.orders.stem,
+        dimensions=dims,
+        currency=args.currency,
+    )
+    doc = imported.doc
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    counts = (len(doc["orders"]), len(doc["vehicle_types"]), len(doc["depots"]))
+    fleet = sum(int(vt.get("count", 1)) for vt in doc["vehicle_types"])
+    if ru:
+        lines = [
+            f"{doc['name']}: заказов {counts[0]}, типов машин {counts[1]} "
+            f"(машин {fleet}), складов {counts[2]}; размерности: {', '.join(doc['dimensions'])}"
+        ]
+        names = {"orders": "заказы", "vehicles": "машины", "depots": "склады"}
+        lines += [
+            f"не прочитаны колонки ({names.get(table, table)}): {', '.join(headers)}"
+            for table, headers in imported.ignored.items()
+            if headers
+        ]
+        lines += [f"записан {args.out}", f"решить: mobiroute vrp-solve --geo {args.out} --sheets"]
+    else:
+
+        def many(n: int, word: str) -> str:
+            return f"{n} {word}" + ("" if n == 1 else "s")
+
+        lines = [
+            f"{doc['name']}: {many(counts[0], 'order')}, {many(counts[1], 'vehicle type')} "
+            f"({many(fleet, 'vehicle')}), {many(counts[2], 'depot')}; "
+            f"dimensions: {', '.join(doc['dimensions'])}"
+        ]
+        lines += [
+            f"columns not read ({table}): {', '.join(headers)}"
+            for table, headers in imported.ignored.items()
+            if headers
+        ]
+        lines += [f"wrote {args.out}", f"solve: mobiroute vrp-solve --geo {args.out} --sheets"]
+    for line in lines:
+        print(log_safe(line))
+    return 0
+
+
+def _compare_days(paths: list[Path]) -> list[tuple[Path, object]]:
+    """Each ``--day`` path, a directory expanded to its day files, with the instance."""
+    from mobiroute.vrp import geo
+    from mobiroute.vrp.io import load_benchmark
+
+    files: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(
+                f for f in path.iterdir() if f.is_file() and f.suffix in (".json", ".txt", ".vrp")
+            )
+            if not found:
+                raise ValueError(f"COMPARE_NO_DAY_FILES:{path}")
+            files += found
+        else:
+            files.append(path)
+    days: list[tuple[Path, object]] = []
+    for f in files:
+        if f.name.endswith(".geo.json"):
+            days.append((f, geo.load(str(f)).instance))
+        else:
+            days.append((f, load_benchmark(f)[0]))
+    return days
+
+
+def _day_stem(path: Path) -> str:
+    name = path.name
+    for suffix in (".geo.json", ".json", ".txt", ".vrp"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return path.stem
+
+
+def _vrp_compare(args: argparse.Namespace) -> int:
+    """Methods and outside plans on the same days, each plan verified, paired with statistics."""
+    from mobiroute.vrp.compare import compare, to_dict, to_markdown
+    from mobiroute.vrp.model import Instance
+    from mobiroute.vrp.solution import Solution
+
+    ru = args.lang == "ru"
+    days = _compare_days(args.day)
+    insts: list[Instance] = []
+    for _path, inst in days:
+        assert isinstance(inst, Instance)
+        insts.append(inst)
+    methods = [m.strip() for m in args.methods.split(",") if m.strip()]
+    external: dict[str, dict[str, Solution]] = {}
+    for spec in args.plans:
+        label, sep, folder = spec.partition("=")
+        if not sep or not label or not folder:
+            raise ValueError(f"COMPARE_PLANS_SPEC_INVALID:{spec}")
+        root = Path(folder)
+        if not root.is_dir():
+            raise ValueError(f"COMPARE_PLANS_NOT_A_DIRECTORY:{folder}")
+        plans: dict[str, Solution] = {}
+        for (path, _), inst in zip(days, insts, strict=True):
+            for candidate in (root / f"{_day_stem(path)}.json", root / f"{inst.name}.json"):
+                if candidate.is_file():
+                    plans[inst.name] = Solution.from_json(
+                        candidate.read_text(encoding="utf-8"), inst
+                    )
+                    break
+        external[label] = plans
+
+    def progress(run: object) -> None:
+        from mobiroute.vrp.compare import Run
+
+        assert isinstance(run, Run)
+        if run.skipped is not None:
+            state = ("пропуск: " if ru else "skipped: ") + run.skipped
+        elif run.verified:
+            state = ("план проверен" if ru else "verified") + (
+                f", {run.cost:.1f}" if run.cost is not None else ""
+            )
+        else:
+            state = "план не прошёл проверку" if ru else "the plan fails the check"
+        print(log_safe(f"{run.day} · {run.method}: {state}"))
+
+    cmp = compare(
+        insts,
+        methods,
+        external=external,
+        reference=args.reference,
+        time_limit=args.time_limit,
+        iterations=args.iterations,
+        seed=args.seed,
+        exact_cap=args.exact_cap,
+        progress=progress,
+    )
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    report = to_markdown(cmp, args.lang)
+    (args.out_dir / "compare.md").write_text(report, encoding="utf-8")
+    (args.out_dir / "compare.json").write_text(
+        json.dumps(to_dict(cmp), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(report)
+    print(log_safe(("записаны " if ru else "wrote ") + str(args.out_dir / "compare.md")))
+    return 0
 
 
 def _auto_method(inst: Any, time_limit: float | None, prices: bool, ru: bool) -> tuple[str, str]:
