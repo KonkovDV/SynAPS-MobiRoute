@@ -1,5 +1,7 @@
 # SynAPS-MobiRoute
 
+[Русская версия](README.md) · [Site with interactive examples](https://konkovdv.github.io/SynAPS-MobiRoute/?lang=en)
+
 The program decides which vehicle takes which order, in what sequence and at
 what time. A verifier, independent of the search, then checks that each trip
 can be driven; when one cannot, it names the rules that conflict and says how
@@ -27,8 +29,6 @@ returns exactly the same plans as the reference implementation in Python.
 Small instances are solved exactly with CP-SAT and MIP models (SCIP, HiGHS,
 CBC), and OR-Tools Routing runs on the same model for comparison. The
 verifier recomputes every plan, wherever it comes from.
-
-[Русская версия](README.md) · [Site with interactive examples](https://konkovdv.github.io/SynAPS-MobiRoute/)
 
 [![CI](https://github.com/KonkovDV/SynAPS-MobiRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/KonkovDV/SynAPS-MobiRoute/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)

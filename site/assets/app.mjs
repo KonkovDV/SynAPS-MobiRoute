@@ -39,6 +39,15 @@ function setLang(next) {
   document.title = next === "ru"
     ? "SynAPS-MobiRoute — маршрутизация смешанного парка"
     : "SynAPS-MobiRoute — routing for a mixed fleet";
+  // Canonical URL and description follow the language, so each version is
+  // indexed as itself (the hreflang links in the head name both).
+  const canonical = document.querySelector('link[rel="canonical"]');
+  if (canonical) canonical.href = canonical.href.split("?")[0] + (next === "en" ? "?lang=en" : "");
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) {
+    desc.dataset.ru ??= desc.content;
+    desc.content = next === "en" ? desc.dataset.en : desc.dataset.ru;
+  }
   store.set("mr-lang", next);
   rerender.forEach((fn) => fn());
 }

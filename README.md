@@ -1,5 +1,7 @@
 # SynAPS-MobiRoute
 
+[English version](README.en.md) · [Сайт с интерактивными примерами](https://konkovdv.github.io/SynAPS-MobiRoute/)
+
 Программа решает, какая машина заберёт заказ, в каком порядке и к какому
 времени. Каждый план, свой или пришедший из другой системы, пересчитывает
 отдельный верификатор. Если рейс выполнить нельзя, он называет условия,
@@ -24,8 +26,6 @@
 Rust и даёт ровно те же планы, что эталонная реализация на Python. Малые
 задачи точно решают модели CP-SAT и MIP (SCIP, HiGHS, CBC), а для сравнения
 подключён OR-Tools Routing.
-
-[English version](README.en.md) · [Сайт с интерактивными примерами](https://konkovdv.github.io/SynAPS-MobiRoute/)
 
 [![CI](https://github.com/KonkovDV/SynAPS-MobiRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/KonkovDV/SynAPS-MobiRoute/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
