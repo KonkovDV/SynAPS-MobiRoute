@@ -1,5 +1,7 @@
 # Scope and roadmap
 
+[Русская версия](limitations.ru.md)
+
 What the engine covers, what it leaves to adjacent systems (the accounting
 system, the operator's router) and how to read its numbers. A short reading for someone outside the field is
 [docs/reading.md](reading.md).

@@ -1,5 +1,7 @@
 # Security
 
+[Русская версия](SECURITY.ru.md)
+
 ## Supported versions
 
 | Version | Supported |

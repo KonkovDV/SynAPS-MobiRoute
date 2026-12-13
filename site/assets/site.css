@@ -62,7 +62,6 @@ button { font: inherit; color: inherit; }
 img, svg { max-width: 100%; }
 :focus-visible { outline: 3px solid #6aa9f4; outline-offset: 3px; border-radius: 8px; }
 .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 max(22px, env(safe-area-inset-left)); }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: 16px; top: -60px; z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; transition: top .2s; }
 .skip:focus { top: 12px; }
 
@@ -154,7 +153,6 @@ h1 em { font-family: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, 
 .kicker { font: 600 clamp(17px, 1.5vw, 21px)/1.25 var(--font); letter-spacing: -.01em; color: var(--accent); margin-bottom: 12px; }
 h2 { font-size: clamp(32px, 5vw, 60px); line-height: 1.06; letter-spacing: -.03em; font-weight: 700; max-width: 18em; text-wrap: balance; }
 .sub { font-size: clamp(18px, 1.6vw, 21px); color: var(--ink2); max-width: 40em; margin-top: 18px; }
-.sub.center { margin-left: auto; margin-right: auto; }
 h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 .h3 { font-size: clamp(24px, 2.6vw, 32px); letter-spacing: -.02em; line-height: 1.15; }
 .fine { font-size: 13.5px; color: var(--muted); }

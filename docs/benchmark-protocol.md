@@ -1,5 +1,7 @@
 # Benchmark protocol
 
+[Русская версия](benchmark-protocol.ru.md)
+
 Rules every number in this repository follows.
 
 1. Pinned bytes. Instances are vendored with SHA-256 sums; every result row

@@ -1,5 +1,7 @@
 # Profiling and the Rust kernels
 
+[Русская версия](native-acceleration.ru.md)
+
 Two hot paths are compiled with PyO3 (`native/mobiroute_native`):
 
 | Kernel | Used by | Python reference | Parity tests |
