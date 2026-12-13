@@ -28,9 +28,9 @@ system, the operator's router) and how to read its numbers. A short reading for 
 
 ## Rich VRP model
 
-* Driver rules. Implemented: a break of at least $b$ minutes after at most
-  $D$ minutes of driving and at most $2D$ minutes of driving a day; with
-  $D$ = 4.5 h and $b$ = 45 min this is the rule of EU Regulation 561/2006
+* Driver rules. Implemented: a break of at least $`b`$ minutes after at most
+  $`D`$ minutes of driving and at most $`2D`$ minutes of driving a day; with
+  $`D`$ = 4.5 h and $`b`$ = 45 min this is the rule of EU Regulation 561/2006
   (art. 6-7) and of Russian Ministry of Transport Order No. 160 of 14.04.2026
   (points 8 and 11; in force from 1 September 2026, replacing Order No. 424 of
   16.10.2020 with the same limits), including the split into 15 + 30 min
@@ -40,8 +40,8 @@ system, the operator's router) and how to read its numbers. A short reading for 
   Labour Code (art. 108), which is not working time; daily and weekly rest
   between shifts; tachograph data. A route gets at most one rest (whole or
   split). A route that needs two, such as legs of 200, 200 and 140 minutes
-  with $D$ = 270, is legal but rejected: no single cut leaves both stints
-  within $D$, and the verifier returns a `DRIVING` certificate with the
+  with $`D`$ = 270, is legal but rejected: no single cut leaves both stints
+  within $`D`$, and the verifier returns a `DRIVING` certificate with the
   minutes over the limit at the best cut (70 here). The rest is one
   contiguous block in one gap between two stops, before or after that gap's
   drive (whichever keeps both stints within the limit). It may use idle time of the gap only if the
