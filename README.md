@@ -102,7 +102,7 @@ print(result.verdict.summary())
 - лимит времени груза в пути и длительность смены.
 
 Формальная постановка и доказательства — в
-[docs/mathematical-formulation.md](docs/mathematical-formulation.md), грузовая
+[docs/mathematical-formulation.ru.md](docs/mathematical-formulation.ru.md), грузовая
 часть подробно — в [docs/cargo-vrp.md](docs/cargo-vrp.md).
 
 ## Алгоритмы
@@ -245,7 +245,7 @@ $`b_u + s_u + t_{u,i+1} \le \mathrm{late}_{i+1}`$.
 ренту типа машины, которой не хватило. Это цены ограниченной мастер-задачи:
 точные для пула, для задачи в целом — оценка. Восемь лемм с доказательствами,
 в том числе о перерывах, пробках и о том, когда водителю выезжать, — в
-[docs/mathematical-formulation.md](docs/mathematical-formulation.md).
+[docs/mathematical-formulation.ru.md](docs/mathematical-formulation.ru.md).
 
 ## Если рейс невозможен
 
@@ -343,7 +343,7 @@ mobiroute vrp-solve --geo examples/chelny-day.geo.json --valhalla http://localho
 Отчёт диспетчера по смене тоже считает порожний пробег: для перевозок между
 цехами это километры от одной выгрузки до следующей погрузки, ради сокращения
 которых диспетчеризацию и заводят. Формулы — в
-[постановке](docs/mathematical-formulation.md#10-fleet-indicators), задачи
+[постановке](docs/mathematical-formulation.ru.md#10-fleet-indicators), задачи
 заводского транспорта — в [docs/industrial-transport.md](docs/industrial-transport.md).
 
 ## Цены заказов
@@ -365,7 +365,7 @@ LP-оценка по пулу из 1482 маршрутов: 26 843,80 RUB — п
 даёт пересчёт дня: с ещё одним фургоном день дешевеет на
 641 ₽ при ренте 2 104, с ещё одним грузовиком — на 2 160 ₽ при ренте 5 378.
 Когда оценка точна, сказано в
-[постановке](docs/mathematical-formulation.md#prices-the-dual-of-the-pools-lp).
+[постановке](docs/mathematical-formulation.ru.md#prices-the-dual-of-the-pools-lp).
 
 ## Тесты и качество кода
 
@@ -374,7 +374,7 @@ LP-оценка по пулу из 1482 маршрутов: 26 843,80 RUB — п
   классов, у каждого одна задача: `Alns`, `LocalSearch`, `RouteMerger`,
   `TypeAssigner`, `Dispatcher`. Результат — план (`Solution`) и вердикт
   верификатора (`Verdict`), который от решателя не зависит.
-- 825 тестов, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
+- 826 тестов, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
   сверяются с верификатором. Отдельный набор пытается сломать движок: NaN и
   бесконечности во входе, план с несуществующим типом машины или узлом,
   произвольные планы из чужой системы, входной файл с испорченным полем
@@ -442,7 +442,7 @@ LP-оценка по пулу из 1482 маршрутов: 26 843,80 RUB — п
 | [docs/cargo-vrp.md](docs/cargo-vrp.md) | грузовой VRP: модель, алгоритмы, ввод в координатах, маршрутные листы, сценарии |
 | [docs/trucking-ru.md](docs/trucking-ru.md) | российская практика грузоперевозок и как каждое правило задаётся в модели |
 | [docs/industrial-transport.md](docs/industrial-transport.md) | заводской транспорт: перевозки между цехами по заявкам, развозка, поставки на линию; что из этого покрывает модель |
-| [docs/mathematical-formulation.md](docs/mathematical-formulation.md) | постановка, вставка за O(1), разностные ограничения, перерывы, рейсы, пробки, леммы с доказательствами |
+| [docs/mathematical-formulation.ru.md](docs/mathematical-formulation.ru.md) | постановка, вставка за O(1), разностные ограничения, перерывы, рейсы, пробки, леммы с доказательствами |
 | [docs/comparison.md](docs/comparison.md) | сравнение с OR-Tools, VROOM, PyVRP, jsprit, Timefold и Яндекс Маршрутизацией |
 | [docs/architecture.ru.md](docs/architecture.ru.md) | модули, потоки данных, проектные решения |
 | [docs/native-acceleration.ru.md](docs/native-acceleration.ru.md) | профилирование и ядро на Rust |
