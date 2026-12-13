@@ -3,11 +3,13 @@
 Each mutant is one textual change in a source file (the verifier forgetting
 capacity, insertion allowing a minute of lateness, a rest row missing from a
 route sheet, ...). The relevant test modules run against it on the Python
-reference; the file is restored from git afterwards, whatever happens. A
-mutant that survives points at a check no test exercises.
+reference; the file gets its own text back afterwards, whatever happens, so
+uncommitted edits survive. A mutant that survives points at a check no test
+exercises. A mutant whose pattern is gone from the source (after a refactor)
+is not counted as killed: the run reports it and fails.
 
 Usage:
-  python benchmark/mutation_smoke.py   (needs a clean git checkout of src/)
+  python benchmark/mutation_smoke.py
 """
 
 from __future__ import annotations
@@ -110,11 +112,13 @@ MUTANTS = [
 
 def main() -> int:
     survived = []
+    skipped = []
     for name, path, old, new, tests in MUTANTS:
         file = ROOT / path
         text = file.read_text()
         if text.count(old) != 1:
-            print(f"SKIP {name}: pattern found {text.count(old)} times")
+            print(f"SKIPPED  {name}: pattern found {text.count(old)} times")
+            skipped.append(name)
             continue
         file.write_text(text.replace(old, new))
         try:
@@ -128,12 +132,14 @@ def main() -> int:
             )
             killed = run.returncode != 0
         finally:
-            subprocess.run(["git", "checkout", "--", path], cwd=ROOT, check=True)
+            file.write_text(text)
         print(f"{'KILLED  ' if killed else 'SURVIVED'} {name}")
         if not killed:
             survived.append(name)
-    print(f"{len(MUTANTS) - len(survived)} of {len(MUTANTS)} mutants killed")
-    return 1 if survived else 0
+    n_killed = len(MUTANTS) - len(survived) - len(skipped)
+    tail = f", {len(skipped)} not applied" if skipped else ""
+    print(f"{n_killed} of {len(MUTANTS)} mutants killed{tail}")
+    return 1 if survived or skipped else 0
 
 
 if __name__ == "__main__":

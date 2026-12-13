@@ -161,7 +161,9 @@ def test_the_service_at_the_current_stop_counts_once() -> None:
         Node(1, 0.0, 100.0, 10.0, *pts[1], "a"),
         Node(2, 0.0, 31.0, 1.0, *pts[2], "b"),
     )
-    reqs = (Request("a", None, 1, (1.0,)), Request("b", None, 2, (1.0,), release=15.0))
+    # b is a collection: a depot delivery called after the van left could not
+    # be loaded, since its goods wait at the depot.
+    reqs = (Request("a", None, 1, (1.0,)), Request("b", 2, None, (1.0,), release=15.0))
     van = VehicleType("van", (5.0,), count=1)
     inst = Instance("once", nodes, reqs, (van,), single_profile(euclidean_matrix(pts)))
     report = simulate(inst)

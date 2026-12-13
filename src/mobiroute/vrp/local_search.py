@@ -27,9 +27,9 @@ Prefix and suffix segments of every route make any move made of three
 pieces an ``O(1)`` test. Loads are prefix sums (every order rides from the
 depot). Only moves to one of the ``neighbours`` nearest customers are tried
 (granular neighbourhoods, Toth & Vigo 2003). The search applies to
-instances whose orders are all deliveries from the depot and that use no
-reload stops or rest rules; between routes it moves customers only across
-routes of the same vehicle type.
+instances whose orders are all deliveries from the depot, that use no
+reload stops or rest rules and that pay time as operating time; between
+routes it moves customers only across routes of the same vehicle type.
 """
 
 from __future__ import annotations
@@ -47,13 +47,19 @@ RouteData = tuple[list[Seg], list[Seg], list[float], list[int]]
 
 
 def applies(c: Compiled) -> bool:
-    """Whether every order is a depot delivery and no extended rule is in play."""
+    """Whether every order is a depot delivery and no extended rule is in play.
+
+    Moves are ranked by arc cost, which is the change in route cost only
+    when time is paid as operating time. Under ``time_cost == "duty"`` a
+    shorter route can wait longer and cost more, so the search stays off.
+    """
     return (
         all(p < 0 for p in c.pick)
         and not c.has_reload
         and all(math.isinf(x) for x in c.brk_drive)
         and not c.has_ride
         and not c.has_traffic
+        and c.inst.time_cost == "operating"
     )
 
 
@@ -63,6 +69,9 @@ class LocalSearch:
     def __init__(self, c: Compiled, *, neighbours: int = 20, max_passes: int = 50) -> None:
         self.c = c
         self.max_passes = max_passes
+        #: Off where the segments or the arc-cost gains do not hold
+        #: (:func:`applies`), so a direct caller cannot make a plan worse.
+        self.enabled = c.dims == 1 and applies(c)
         inst = c.inst
         customers = [n for r in range(inst.n_requests) for n in (c.deliv[r],)]
         cost0 = c.cost[0]
@@ -80,7 +89,9 @@ class LocalSearch:
     def _node(self, t: int, node: int, k: int, last: int) -> Seg:
         c = self.c
         if k == 0:
-            return (0.0, 0.0, c.t_min[t], c.start_lim[t], node, node)
+            # Loading at the start depot comes before the first leg, as in
+            # RouteState and the verifier; the end depot's service is never paid.
+            return (c.s[node], 0.0, c.t_min[t], c.start_lim[t], node, node)
         if k == last:
             return (0.0, 0.0, c.e[node], c.end_lim[t], node, node)
         return (c.s[node], 0.0, c.e[node], c.l[node], node, node)
@@ -132,8 +143,7 @@ class LocalSearch:
         don't-look bits on the granular neighbour lists. Without it every stop
         is scanned in passes until none improves.
         """
-        c = self.c
-        if c.dims != 1:
+        if not self.enabled:
             return sol
         if focus is not None:
             return self._improve_focused(sol, focus)

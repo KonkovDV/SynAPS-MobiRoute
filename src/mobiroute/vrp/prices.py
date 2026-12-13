@@ -20,12 +20,18 @@ has the dual
     u_r \\le \\pi_r, \\qquad v_k \\le 0 .
 
 :math:`u_r` is the price of order :math:`r`: no route of the pool is cheaper
-than the prices of the orders it serves (plus the rent of its vehicle type),
+than the prices of the orders it serves, less the rent of its vehicle type,
 and the routes of an optimal plan cost exactly that. :math:`-v_k` is the rent
-of vehicle type :math:`k`: the most the LP value can fall with one more unit
-of a type that ran out. By strong duality the prices add up to the value of the relaxation plus
-the rents, so when the plan attains that value (:attr:`Prices.tight`) they
-split its cost among the orders to the last kopeck.
+of vehicle type :math:`k` in the optimal dual returned. The LP value is
+convex in :math:`n_k`, so more units of a type that ran out lower it by at
+most :math:`-v_k` per unit, for a fraction of a unit and for a whole one.
+The rent is the exact rate of the fall for a small increase only when the
+optimal dual is unique; on a degenerate LP that rate is the smallest rent
+over all optimal duals (the dual returned is the one chosen below), and over
+a whole unit the fall can be smaller still. By strong duality the prices add
+up to the value of the relaxation plus the rents, so when the plan attains
+that value (:attr:`Prices.tight`) they split its cost among the orders to
+the last kopeck.
 
 Two things make the numbers usable rather than merely valid:
 
@@ -85,13 +91,20 @@ class Prices:
     #: Optimum of the LP relaxation over the pool (a lower bound for any plan made of it).
     lp_value: float | None
     orders: tuple[OrderPrice, ...]
-    #: Rent per vehicle type: the LP's marginal value of one more unit, 0 unless
-    #: the type ran out. A rate on the pool's routes, not a forecast for a
-    #: whole vehicle: solve again with one more unit to get the amount.
+    #: Rent per vehicle type: ``-v_k`` of the optimal dual returned, 0 unless
+    #: the type ran out. An upper bound on how much the pool's LP value falls
+    #: per extra unit; the exact rate only when the optimal dual is unique (on
+    #: a degenerate LP the rate is the smallest rent over all optimal duals).
+    #: A rate on the pool's routes, not a forecast for a whole vehicle: solve
+    #: again with one more unit to get the amount.
     vehicles: tuple[tuple[str, float], ...]
     #: All scarcity rents together: fleet rows and shared reload stops.
     rents: float
     seconds: float
+    #: Penalties of the must-serve orders the plan leaves out: part of
+    #: ``plan_value``, but not of the scale of :attr:`tight`, where each 1e9
+    #: would let the plan miss the LP value by 100 money units.
+    left_out: float = 0.0
 
     @property
     def gap(self) -> float | None:
@@ -102,7 +115,8 @@ class Prices:
     def tight(self) -> bool:
         """The plan attains the LP value: prices minus rents add up to its cost."""
         gap = self.gap
-        return gap is not None and gap <= TIGHT * max(1.0, abs(self.plan_value))
+        scale = max(1.0, abs(self.plan_value - self.left_out))
+        return gap is not None and gap <= TIGHT * scale
 
 
 def removal_savings(c: Compiled, plan: Solution) -> dict[int, tuple[float | None, int, list[int]]]:
@@ -207,7 +221,12 @@ def shadow_prices(pool: RoutePool, plan: Solution) -> Prices:
     dual_value = float(dual.Value())
 
     # Second LP: stay on the optimal face, move towards the removal savings.
-    face = solver.Constraint(dual_value - TIGHT * max(1.0, abs(dual_value)), inf)
+    # A must-serve order the plan leaves out costs 1e9, and TIGHT of that is
+    # 100 money units: such penalties stay out of the scale of the slack here
+    # and of Prices.tight.
+    must_serve = [r for r in plan.unassigned if c.penalty[r] >= MUST_SERVE_PENALTY]
+    priced = sum(c.penalty[r] for r in must_serve if r in u)
+    face = solver.Constraint(dual_value - TIGHT * max(1.0, abs(dual_value - priced)), inf)
     for var in u.values():
         face.SetCoefficient(var, 1.0)
     for t, var in v.items():
@@ -259,6 +278,7 @@ def shadow_prices(pool: RoutePool, plan: Solution) -> Prices:
         vehicles=vehicles,
         rents=rents,
         seconds=round(time.perf_counter() - started, 3),
+        left_out=sum(c.penalty[r] for r in must_serve),
     )
 
 
@@ -326,7 +346,7 @@ _TEXT = {
         "lp": "LP-оценка по пулу из {n} маршрутов",
         "tight": "план достигает оценки: цены заказов минус рента в сумме дают стоимость плана",
         "loose": "перекомбинация маршрутов пула может дать ещё не больше {gap}",
-        "rent": "Рента дефицитных машин (предельная LP-оценка ещё одной)",
+        "rent": "Рента дефицитных машин (верхняя граница падения LP-оценки на машину)",
         "none": "нет: машин каждого типа хватает",
         "head": "| Заказ | Цена | Экономия при отказе | Обслужен |",
         "yes": "да",
@@ -343,7 +363,7 @@ _TEXT = {
         "lp": "LP bound over a pool of {n} routes",
         "tight": "the plan attains the bound: order prices minus rents add up to its cost",
         "loose": "recombining pool routes can save at most {gap} more",
-        "rent": "Rent of scarce vehicles (the LP's marginal value of one more)",
+        "rent": "Rent of scarce vehicles (upper bound on the LP's fall per extra unit)",
         "none": "none: no vehicle type ran out",
         "head": "| Order | Price | Saving if dropped | Served |",
         "yes": "yes",

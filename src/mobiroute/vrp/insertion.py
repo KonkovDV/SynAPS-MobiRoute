@@ -137,6 +137,9 @@ class Compiled:
         self.demand = [r.demand for r in reqs]
         self.max_ride = [math.inf if r.max_ride is None else r.max_ride for r in reqs]
         self.penalty = [MUST_SERVE_PENALTY if r.penalty is None else r.penalty for r in reqs]
+        #: Cost of leaving an order out, as the regret repair sees it: an
+        #: optional order's penalty, MISSING for a must-serve one.
+        self.refuse = [p if p < MUST_SERVE_PENALTY else MISSING for p in self.penalty]
         self.has_ride = any(r.max_ride is not None for r in reqs)
         usable = [self.t_min[t] <= self.start_lim[t] + EPS for t in range(self.n_types)]
         self.allowed = [
@@ -289,6 +292,7 @@ class RouteState:
         ready: float | None = None,
         fresh: bool = True,
         end_by: float | None = None,
+        collected: Sequence[float] | None = None,
     ) -> None:
         """State of ``nodes`` driven by a vehicle of type ``t``.
 
@@ -301,6 +305,9 @@ class RouteState:
         its fixed cost (an idle vehicle already in service does not).
         ``end_by`` is a return deadline; once a vehicle has left the depot its
         shift cap is exactly such a deadline (departure plus the cap).
+        ``collected`` is the load of the collections made up to ``origin``,
+        that stop included: it stays on board to the end of the trip, so it
+        takes room at every position up to there.
         """
         self.t = t
         self.nodes = list(nodes)
@@ -343,6 +350,14 @@ class RouteState:
             self.load, self.trip_start = trip_loads(c, self.nodes)
         else:
             self.load = single_trip_loads(c, self.nodes)  # positions 0..m
+        if collected is not None:
+            first_trip = self.trip_start
+            self.load = [
+                [q + extra for q, extra in zip(row, collected, strict=True)]
+                if first_trip is None or first_trip[k] == 0
+                else row
+                for k, row in enumerate(self.load)
+            ]
         self.fits_cache: dict[int, list[bool]] = {}
         # Shift-length data (module docstring): H, G0, extrema of l - H and e + G.
         h = [0.0] * m2
@@ -607,7 +622,12 @@ def best_insertion(
     m = len(st.seq) - 2
     extra = c.svc_rate[t] * ((c.s[p] if p >= 0 else 0.0) + (c.s[d] if d >= 0 else 0.0))
     if m == 0 and st.fresh:
+        # An unused vehicle costs nothing (evaluate skips an empty route), so
+        # the first order pays the whole route: the start -> end leg that
+        # every candidate below subtracts is added back. A vehicle already in
+        # service (not fresh) drives that leg home anyway, so it stays off.
         extra += c.open_cost[t]
+        extra += c.cost[t][st.seq[0]][st.seq[1]]
     if timed:
         positions = [] if p >= 0 and d >= 0 else list(_single_positions(st, fits, prefix=d >= 0))
         found = traffic.candidates(c, st, r, fits, extra, positions)
@@ -888,12 +908,14 @@ def regret_repair(
     """Insert every unassigned request by regret-k (Potvin & Rousseau 1993).
 
     ``regret == 1`` is greedy cheapest insertion. Each step inserts the order
-    whose best and k-th best routes differ most, so orders with few good
-    options go first. An empty vehicle of every type with spare units is an
-    option too, priced with its fixed cost; ``max_vehicles`` caps the number
-    of routes in total. ``noise > 0`` perturbs every evaluated cost by
-    ``noise * max_arc_cost * U(-1, 1)`` (Ropke & Pisinger 2006). Orders with
-    no feasible option stay unassigned.
+    whose best and k-th best options differ most, so orders with few good
+    options go first. Leaving an optional order out is an option at its
+    penalty, so when routes run short a must-serve order is placed before an
+    optional one that would take its room. An empty vehicle of every type
+    with spare units is an option too, priced with its fixed cost;
+    ``max_vehicles`` caps the number of routes in total. ``noise > 0``
+    perturbs every evaluated cost by ``noise * max_arc_cost * U(-1, 1)``
+    (Ropke & Pisinger 2006). Orders with no feasible option stay unassigned.
 
     Evaluation order is part of the contract: requests in increasing index,
     slots in creation order, one random draw per evaluation. The native
@@ -940,9 +962,14 @@ def regret_repair(
             if k == 1:
                 key = (0.0, c1, r)
             else:
+                # Leaving the order out is one more option. An optional order
+                # costs its penalty there, so when routes run short a
+                # must-serve order goes before an optional one that would take
+                # its place; a must-serve order keeps MISSING, as before.
+                rest = sorted([*row[1:], c.refuse[r]])
                 rg = 0.0
                 for h in range(1, k):
-                    ch = row[h] if h < len(row) else MISSING
+                    ch = rest[h - 1] if h - 1 < len(rest) else MISSING
                     rg += ch - c1
                 key = (-rg, c1, r)
             if pick_key is None or key < pick_key:

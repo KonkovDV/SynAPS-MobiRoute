@@ -103,6 +103,14 @@ class AlnsConfig:
     keep_pool: bool = False
     backend: Backend = "auto"
 
+    def __post_init__(self) -> None:
+        # The Rust kernel takes the seed as an unsigned 64-bit integer, while
+        # the Python reference masks it to 64 bits: a seed outside
+        # 0..2**64-1 would give a plan on one backend and an error on the other.
+        seed = self.seed
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**64:
+            raise ValueError(f"ALNS_SEED_INVALID:{seed!r}")
+
 
 @dataclass(slots=True)
 class TracePoint:
@@ -580,7 +588,11 @@ class Alns:
             if obj < best_obj - 1e-9:
                 polished = self._polish(cand)
                 if polished is not cand:
-                    cand, obj = polished, search_objective(self.inst, polished, self._costs)
+                    polished_obj = search_objective(self.inst, polished, self._costs)
+                    # A polishing step may rank moves by another measure than
+                    # the objective; it must never give back the gain.
+                    if polished_obj <= obj:
+                        cand, obj = polished, polished_obj
                 best, best_obj = cand, obj
                 cur, cur_obj = cand, obj
                 score = cfg.score_best

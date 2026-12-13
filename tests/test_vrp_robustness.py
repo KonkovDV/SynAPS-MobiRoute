@@ -362,6 +362,27 @@ def test_exact_and_ortools_refuse_a_paid_shift() -> None:
         solve_ortools(duty, time_limit=1.0)
 
 
+def test_exact_model_never_visits_outside_a_window_narrower_than_its_grid() -> None:
+    """A window of 0.004 min between two grid points (step 0.01): the integer
+    model has no time inside it. Before the fix the domain was clamped to the
+    next grid point, the model visited at 100.01 and the verifier refused the
+    plan; now the unit cannot serve the node and the order is left out."""
+    from mobiroute.vrp.exact import solve_exact
+
+    time = ((0.0, 10.0), (10.0, 0.0))
+    nodes = (Node(0, 0.0, 1000.0), Node(1, 100.003, 100.007))
+    inst = Instance(
+        "narrow",
+        nodes,
+        (Request("o1", None, 1, (1.0,), penalty=1000.0),),
+        (VehicleType("van", (5.0,)),),
+        single_profile(time),
+    )
+    run = solve_exact(inst, time_limit=5.0, workers=1)
+    assert run.verdict.feasible, run.verdict.violations
+    assert run.solution.routes == [] and run.solution.unassigned == {0}
+
+
 def test_ortools_refuses_an_order_that_costs_more_than_its_penalty() -> None:
     """A far pair with a small penalty: refusing it is cheaper, and OR-Tools,
     given the order's own penalty, does refuse it (before the fix every order

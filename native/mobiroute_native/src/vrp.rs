@@ -221,6 +221,9 @@ pub struct VrpKernel {
     deliv: Vec<i64>,
     demand: Vec<f64>,
     max_ride: Vec<f64>,
+    /// Cost of leaving each order out in regret sums: an optional order's
+    /// penalty, `MISSING` for a must-serve one.
+    refuse: Vec<f64>,
     allowed: Vec<bool>,
     node_req: Vec<i64>,
     has_ride: bool,
@@ -1080,7 +1083,10 @@ impl VrpKernel {
         let sd = if d >= 0 { self.s[d as usize] } else { 0.0 };
         let mut extra = self.svc_rate[t] * (sp + sd);
         if m == 0 {
+            // An unused vehicle costs nothing, so the first order pays the whole
+            // route: the start -> end leg every candidate subtracts is added back.
             extra += self.open_cost[t];
+            extra += self.cs(t, st.seq[0], st.seq[1]);
         }
         let mut out: Vec<Candidate> = Vec::new();
         let best = if let Some(sp) = self.speed[t].as_ref() {
@@ -1224,12 +1230,26 @@ impl VrpKernel {
                 let key = if k == 1 {
                     (0.0, c1, r)
                 } else {
+                    // Leaving the order out is one more option, merged into
+                    // the routes after the best one (as `regret_repair` sorts
+                    // it in): its penalty for an optional order, MISSING for
+                    // a must-serve one, which leaves the old sums as they were.
+                    let refuse = self.refuse[r];
+                    let mut refused = false;
+                    let mut next = 1;
                     let mut rg = 0.0;
-                    for hh in 1..k {
-                        let ch = if hh < sorted_row.len() {
-                            sorted_row[hh]
+                    for _ in 1..k {
+                        let route = if next < sorted_row.len() {
+                            sorted_row[next]
                         } else {
                             MISSING
+                        };
+                        let ch = if !refused && refuse < route {
+                            refused = true;
+                            refuse
+                        } else {
+                            next += 1;
+                            route
                         };
                         rg += ch - c1;
                     }
@@ -1427,6 +1447,7 @@ impl VrpKernel {
         deliv: Vec<i64>,
         demand: Vec<f64>,
         max_ride: Vec<f64>,
+        refuse: Vec<f64>,
         allowed: Vec<bool>,
         node_req: Vec<i64>,
         max_cost: f64,
@@ -1501,6 +1522,7 @@ impl VrpKernel {
         }
         if deliv.len() != n_req
             || max_ride.len() != n_req
+            || refuse.len() != n_req
             || demand.len() != n_req * dims
             || allowed.len() != n_req * n_types
         {
@@ -1540,6 +1562,7 @@ impl VrpKernel {
             deliv,
             demand,
             max_ride,
+            refuse,
             allowed,
             node_req,
             has_ride,

@@ -8,11 +8,11 @@ dimensions, travel-time transit and span cap; skills restrict
 ``VehicleVar``; ride limits are cumul constraints; every order sits in a
 disjunction with a large penalty so the solver always returns a plan.
 
-Routing works in integers, so times are scaled by ``scale`` and rounded *up*
-(any plan it returns is on time in real numbers too), costs are rounded to
-the nearest unit. The plan is then re-timed and re-priced by
-:func:`mobiroute.vrp.verify.verify`; the solver's own objective is reported
-but never trusted.
+Routing works in integers, so times and demands are scaled by ``scale`` and
+rounded *up*, capacities *down* (any plan it returns is on time and within
+capacity in real numbers too), costs are rounded to the nearest unit. The
+plan is then re-timed and re-priced by :func:`mobiroute.vrp.verify.verify`;
+the solver's own objective is reported but never trusted.
 
 ``soft_windows=True`` mirrors a common production setup: late arrivals are
 allowed and priced per minute instead of forbidden. Such plans usually fail
@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from mobiroute.vrp.exact import open_day_horizon
 from mobiroute.vrp.model import Instance
 from mobiroute.vrp.solution import Route, Solution
 from mobiroute.vrp.verify import Verdict, verify
@@ -137,9 +138,22 @@ def solve_ortools(
         routing.SetArcCostEvaluatorOfVehicle(cost_cb[t], v)
         routing.SetFixedCostOfVehicle(round((vt.fixed_cost + inst.vehicle_penalty) * scale), v)
 
+    def up(x: float) -> int:
+        return math.ceil(x * scale - 1e-9)
+
     finite = [nd.latest for nd in inst.nodes if math.isfinite(nd.latest)]
     finite += [vt.shift_end for vt in inst.vehicle_types if math.isfinite(vt.shift_end)]
-    horizon = math.ceil((max(finite) if finite else 1e5) * scale) + 1
+    horizon = math.ceil(max(finite) * scale) + 1 if finite else 0
+    bound = open_day_horizon(inst, up)
+    if bound is not None:
+        # A vehicle may return after every finite window: the horizon must
+        # hold its return, or the order would be dropped as unreachable.
+        horizon = max(horizon, bound)
+
+    def cap(x: float) -> int:
+        """Latest grid time at or before ``x`` within the horizon; ``x`` may be infinite."""
+        return min(math.floor(x * scale + 1e-9), horizon) if math.isfinite(x) else horizon
+
     routing.AddDimensionWithVehicleTransits(
         [time_cb[t] for t in unit_type], horizon, horizon, False, "time"
     )
@@ -148,7 +162,9 @@ def solve_ortools(
     for d, _name in enumerate(inst.dimensions):
         deltas = [0] * n
         for req in inst.requests:
-            q = round(req.demand[d] * scale)
+            # Up, as capacity is rounded down: a load the solver accepts then
+            # fits in real numbers too (1.005 rounded to nearest gave 100).
+            q = up(req.demand[d])
             if req.pickup is not None:
                 deltas[pos[req.pickup]] = q
             if req.delivery is not None:
@@ -183,15 +199,25 @@ def solve_ortools(
     for v, t in enumerate(unit_type):
         vt = inst.vehicle_types[t]
         s_node, e_node = inst.nodes[vt.start_depot], inst.nodes[vt.end_depot]
-        start_lo = math.ceil(max(s_node.earliest, vt.shift_start) * scale - 1e-9)
-        start_hi = math.floor(min(s_node.latest, vt.shift_end) * scale + 1e-9)
-        end_hi = math.floor(min(e_node.latest, vt.shift_end) * scale + 1e-9)
-        time_dim.CumulVar(routing.Start(v)).SetRange(start_lo, min(start_hi, horizon))
-        time_dim.CumulVar(routing.End(v)).SetRange(
-            math.ceil(e_node.earliest * scale - 1e-9), min(end_hi, horizon)
-        )
+        start_lo = up(max(s_node.earliest, vt.shift_start))
+        start_hi = cap(min(s_node.latest, vt.shift_end))
+        end_lo = up(e_node.earliest)
+        end_hi = cap(min(e_node.latest, vt.shift_end))
+        time_dim.CumulVar(routing.Start(v)).SetRange(start_lo, start_hi)
+        time_dim.CumulVar(routing.End(v)).SetRange(end_lo, end_hi)
         if vt.max_duration is not None:
-            time_dim.SetSpanUpperBoundForVehicle(math.floor(vt.max_duration * scale + 1e-9), v)
+            limit = math.floor(vt.max_duration * scale + 1e-9)
+            drive = inst.profiles[vt.profile].time
+            trip = up(service[vt.start_depot] + drive[vt.start_depot][vt.end_depot])
+            if trip <= limit and max(start_lo, end_lo - limit) <= min(start_hi, end_hi - trip):
+                time_dim.SetSpanUpperBoundForVehicle(limit, v)
+            else:
+                # Even staying home breaks the cap here (the end depot opens too
+                # late, say): a span bound would make the whole model infeasible,
+                # so the cap holds only while the vehicle is used.
+                used = routing.ActiveVehicleVar(v)
+                length = time_dim.CumulVar(routing.End(v)) - time_dim.CumulVar(routing.Start(v))
+                solver.Add(length <= limit + horizon * (1 - used))
         routing.AddVariableMinimizedByFinalizer(time_dim.CumulVar(routing.End(v)))
         routing.AddVariableMaximizedByFinalizer(time_dim.CumulVar(routing.Start(v)))
 
@@ -240,8 +266,14 @@ def solve_ortools(
     began = time.perf_counter()
     assignment: Any = routing.SolveWithParameters(params)
     elapsed = time.perf_counter() - began
-    status_names = {0: "NOT_SOLVED", 1: "SUCCESS", 2: "FAIL", 3: "FAIL_TIMEOUT", 4: "INVALID"}
-    status = status_names.get(int(routing.status()), str(routing.status()))
+    # Names from the installed OR-Tools: the numbering changed between
+    # versions (9.x put PARTIAL_SUCCESS at 2), and a fixed table read a
+    # time-limited run that found a plan as "FAIL".
+    code = int(routing.status())
+    try:
+        status = routing_enums_pb2.RoutingSearchStatus.Value.Name(code).removeprefix("ROUTING_")
+    except ValueError:
+        status = str(code)
     routes: list[Route] = []
     objective: float | None = None
     served: set[int] = set()

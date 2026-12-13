@@ -9,7 +9,9 @@ delivery, ride limits and the shift cap are linear constraints guarded by
 the visit literal. Identical units of one type are ordered (a unit is used
 only if the previous one is) to break symmetry.
 
-Times are scaled to integers and travel is rounded *up*, so every model
+Times are scaled to integers and travel is rounded *up*, and a delivery
+starts at least one grid step after its pickup (time alone orders the two
+stops, also when no service or leg lies between them), so every model
 solution is feasible in real numbers; ``OPTIMAL`` means optimal for that
 conservative integer model. The plan's real cost always comes from
 :func:`mobiroute.vrp.verify.verify`.
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -42,6 +45,35 @@ from mobiroute.vrp.verify import Verdict, verify
 DETERMINISTIC_FRACTION = 0.5
 #: Wall-clock safety of a deterministic run, as a multiple of ``time_limit``.
 WALL_SAFETY = 2.0
+
+
+def open_day_horizon(inst: Instance, up: Callable[[float], int]) -> int | None:
+    """Grid time by which every feasible route can be back, if some depot never closes.
+
+    ``up`` puts minutes on the solver's grid, rounding up as the models round
+    window openings and legs. ``None`` when the start and end depot of every
+    type with units close (a window or the shift end): the latest finite
+    bound is then a horizon. Otherwise a route may come back after every
+    finite window. In the earliest schedule of a feasible route every time
+    is a window opening plus services and legs that follow it, each at most
+    once (the shift cap and ride limits can only subtract), so it ends by
+    the latest opening plus, over all nodes, the service and the longest
+    leg out of the node.
+    """
+    if all(
+        math.isfinite(min(inst.nodes[depot].latest, vt.shift_end))
+        for vt in inst.vehicle_types
+        if vt.count > 0
+        for depot in (vt.start_depot, vt.end_depot)
+    ):
+        return None
+    opening = max(
+        [nd.earliest for nd in inst.nodes] + [vt.shift_start for vt in inst.vehicle_types]
+    )
+    profiles = list(inst.profiles.values())
+    return up(opening) + sum(
+        up(nd.service + max(max(p.time[k]) for p in profiles)) for k, nd in enumerate(inst.nodes)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +136,18 @@ def solve_exact(
 
     finite = [nd.latest for nd in inst.nodes if math.isfinite(nd.latest)]
     finite += [vt.shift_end for vt in inst.vehicle_types if math.isfinite(vt.shift_end)]
-    horizon = down(max(finite)) if finite else 10**9
+    horizon = down(max(finite)) if finite else 0
+    bound = open_day_horizon(inst, up)
+    if bound is not None:
+        # A unit may return after every finite window: the horizon must hold
+        # its return, or a feasible day would read as infeasible. The grid
+        # step between a pickup and its delivery (below) adds one per order.
+        horizon = max(horizon, bound + n_req)
+
+    def cap(x: float) -> int:
+        """Latest grid time at or before ``x`` within the horizon; ``x`` may be infinite."""
+        return min(horizon, down(x)) if math.isfinite(x) else horizon
+
     succ: dict[int, dict[tuple[int, int], Any]] = {}
     for k, t in enumerate(units):
         vt = inst.vehicle_types[t]
@@ -125,15 +168,13 @@ def solve_exact(
         u_used = model.new_bool_var(f"used{k}")
         used.append(u_used)
         arcs.append((0, 0, ~u_used))
+        start_hi = cap(min(inst.nodes[vt.start_depot].latest, vt.shift_end))
+        end_lo = up(inst.nodes[vt.end_depot].earliest)
         t_start = model.new_int_var(
-            up(max(inst.nodes[vt.start_depot].earliest, vt.shift_start)),
-            min(horizon, down(min(inst.nodes[vt.start_depot].latest, vt.shift_end))),
-            f"ts{k}",
+            up(max(inst.nodes[vt.start_depot].earliest, vt.shift_start)), start_hi, f"ts{k}"
         )
         t_end = model.new_int_var(
-            up(inst.nodes[vt.end_depot].earliest),
-            min(horizon, down(min(inst.nodes[vt.end_depot].latest, vt.shift_end))),
-            f"te{k}",
+            end_lo, cap(min(inst.nodes[vt.end_depot].latest, vt.shift_end)), f"te{k}"
         )
         starts.append(t_start)
         times: dict[int, Any] = {}
@@ -146,10 +187,16 @@ def solve_exact(
             visit[(k, node)] = v_lit
             arcs.append((a, a, ~v_lit))
             model.add_implication(v_lit, u_used)
-            hi = min(horizon, down(nd.latest)) if math.isfinite(nd.latest) else horizon
-            times[node] = model.new_int_var(
-                up(nd.earliest), max(up(nd.earliest), hi), f"t{k}_{node}"
-            )
+            lo = up(nd.earliest)
+            hi = cap(nd.latest)
+            if hi < lo:
+                # No grid point lies in the window (it is narrower than one
+                # step, or opens after the horizon): on this grid the unit
+                # cannot serve the node. Clamping the domain instead would
+                # let the model visit outside the window.
+                model.add(v_lit == 0)
+                hi = lo
+            times[node] = model.new_int_var(lo, hi, f"t{k}_{node}")
             loads[node] = [
                 model.new_int_var(0, down(vt.capacity[d]), f"q{k}_{node}_{d}") for d in range(dims)
             ]
@@ -196,7 +243,16 @@ def solve_exact(
         for d in range(dims):
             model.add(start_load[d] <= down(vt.capacity[d]))
         if vt.max_duration is not None:
-            model.add(t_end - t_start <= down(vt.max_duration))
+            longest = down(vt.max_duration)
+            shift_cap = model.add(t_end - t_start <= longest)
+            if end_lo - start_hi > longest:
+                # An idle unit has no shift, but its depot times stay in their
+                # windows: when even the closest pair breaks the cap (the end
+                # depot opens too late, say) the cap would make the whole
+                # model infeasible, so it binds only a used unit. Elsewhere
+                # the plain constraint is the same model, and an unchanged
+                # model keeps the deterministic studies repeatable.
+                shift_cap.only_enforce_if(u_used)
         for req in inst.requests:
             if not req.is_pair:
                 continue
@@ -206,6 +262,10 @@ def solve_exact(
             vp, vd = visit[(k, req.pickup)], visit[(k, req.delivery)]
             model.add(vp == vd)
             gap = up(inst.nodes[req.pickup].service + prof.time[req.pickup][req.delivery])
+            # Time alone puts the pickup first. With no service and no leg
+            # between the two stops (gap 0) the circuit could take the delivery
+            # first at the same minute, so a pair gets at least one grid step.
+            gap = max(gap, 1)
             model.add(times[req.delivery] >= times[req.pickup] + gap).only_enforce_if(vp)
             if req.max_ride is not None:
                 # B[d] - (B[p] + s_p) <= L, i.e. B[d] - B[p] <= L + s_p.
