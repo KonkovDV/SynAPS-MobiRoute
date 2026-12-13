@@ -29,8 +29,8 @@
   только в зарегистрированных мастерских (приказ Минтранса № 485,
   [ppt.ru](https://ppt.ru/obzory/vstupaet-v-silu/prikaz-mintransa-rossii-13-11-2026-485)).
 
-В грузоперевозки идут деньги на ИИ-агентов: HappyRobot привлёк $150 млн при
-оценке $1,2 млрд, Augment — $100 млн
+В грузоперевозки идут деньги на ИИ-агентов: HappyRobot привлёк \$150 млн при
+оценке \$1,2 млрд, Augment — \$100 млн
 ([FreightWaves, 04.08.2026](https://www.freightwaves.com/news/happyrobot-series-c-freighttech-unicorn),
 [01.12.2026](https://freightwaves.com/news/augment-raises-100-million-to-expand-ai-agents-across-freight-and-distribution)).
 Эти системы ведут переписку и бэк-офис, а о проверке планов в публикациях о
@@ -74,7 +74,7 @@ vrp-verify` отвечает кодом 0, 2 или 3 и списком прич
 ## Рынок
 
 Оценки рынка ПО для оптимизации маршрутов на 2025 год расходятся в полтора
-раза, от $7,9 млрд до $12,3 млрд, с ростом 10–15% в год
+раза, от \$7,9 млрд до \$12,3 млрд, с ростом 10–15% в год
 ([Mordor](https://www.mordorintelligence.com/industry-reports/route-optimization-software-market),
 [GMI](https://www.gminsights.com/industry-analysis/route-optimization-and-planning-software-market),
 [Fortune Business Insights](https://www.fortunebusinessinsights.com/route-optimization-software-market-117193),
@@ -93,17 +93,17 @@ vrp-verify` отвечает кодом 0, 2 или 3 и списком прич
 
 | Кто | Что | Чем отличается |
 | --- | --- | --- |
-| Google OR-Tools | открытый решатель, Apache-2.0 | библиотека без проверки и без нормы отдыха; Route Optimization API — от $10 за 1 000 отправлений сверх бесплатного объёма ([прайс](https://developers.google.com/maps/billing-and-pricing/pricing)) |
+| Google OR-Tools | открытый решатель, Apache-2.0 | библиотека без проверки и без нормы отдыха; Route Optimization API — от \$10 за 1 000 отправлений сверх бесплатного объёма ([прайс](https://developers.google.com/maps/billing-and-pricing/pricing)) |
 | PyVRP | открытый решатель, MIT | ведёт Applied Routing; платная версия обещает перерывы по нормам ЕС и США ([README](https://github.com/PyVRP/PyVRP)); на 1000 клиентах лидирует по чистому расстоянию |
 | VROOM | открытый, BSD-2 | ведёт Verso; без независимой проверки |
-| Timefold | платформа планирования | $13 млн раунда A в 2026 году, рост выручки в 4 раза за 2025 год ([tech.eu](https://tech.eu/2026/06/23/timefold-raises-13m-series-a-to-scale-scheduling-optimisation-infrastructure/)) |
+| Timefold | платформа планирования | \$13 млн раунда A в 2026 году, рост выручки в 4 раза за 2025 год ([tech.eu](https://tech.eu/2026/06/23/timefold-raises-13m-series-a-to-scale-scheduling-optimisation-infrastructure/)) |
 | Яндекс Маршрутизация | облачный сервис | Lite — от 990 ₽ за курьера в месяц при оплате за год ([тарифы](https://yandex.ru/routing/lite)) |
 | «Челнок» (КАМАЗ) | перевозки по заявкам | продаётся по лицензии за машину в месяц; см. [разбор](kamaz.md) |
 
 Сколько платят за такие команды, видно по сделкам: FedEx купил RouteSmart за
-$113 млн в 2025 году
+\$113 млн в 2025 году
 ([10-K](https://www.sec.gov/Archives/edgar/data/1048911/000104891125000011/fdx-20250531.htm)),
-Descartes купил Drivin за $30 млн плюс до $5 млн по результатам
+Descartes купил Drivin за \$30 млн плюс до \$5 млн по результатам
 ([FreightWaves, 06.07.2026](https://www.freightwaves.com/news/descartes-adds-last-mile-tech-in-latest-deal)).
 
 ## Риски и ответ на них
@@ -152,5 +152,5 @@ published gaps on 130 public instances. The next step is a pilot on a
 carrier's data: a 20-day retrospective turns the benchmark results into
 money within two to four weeks, with no risk to the carrier's operations.
 Market estimates for route optimisation software in 2025 range
-from $7.9 bn to $12.3 bn with 10–15% annual growth; the sources are linked
+from \$7.9 bn to \$12.3 bn with 10–15% annual growth; the sources are linked
 above.

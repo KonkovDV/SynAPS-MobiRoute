@@ -120,7 +120,7 @@
 - Docs: the rest rule in the formulation says that the model allows one rest
   per route while the regulations allow more, so a legal route that needs two
   rests is rejected here; the shift-cap lemma starts at the later of the
-  depot opening and the shift start; set partitioning keeps $y_r$ for orders
+  depot opening and the shift start; set partitioning keeps $`y_r`$ for orders
   with their own penalty. `docs/limitations.md` adds the one-rest limit, what
   operating time charges, how far a rent can be from the saving of one more
   unit, and what the dispatcher's closing check shows and does not show.
@@ -455,7 +455,7 @@ Found by trying to break the engine (`tests/test_vrp_robustness.py`):
   its generator.
 - Site: a route-sheets section with the day's map, a Gantt chart of every
   vehicle, the sheet and load profile of the selected one, and a shift-start
-  slider that plots the shift length $D(t_0) = \max(E - t_0, c)$ of Lemma 4;
+  slider that plots the shift length $`D(t_0) = \max(E - t_0, c)`$ of Lemma 4;
   a comparison section; view transitions on theme and language switches,
   anchors clear of the sticky bar, balanced headings, and styles for
   increased contrast and forced colours.

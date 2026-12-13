@@ -198,16 +198,16 @@ kernel is still in the repository and is described in
 
 ## Some mathematics
 
-The objective is cost, not kilometres. Vehicle type $k$ has a hire fee $f_k$
-(zero for an own vehicle), a price per kilometre $c^d_k$ and per hour
-$c^t_k$; an order $r$ left out costs a penalty $\pi_r$:
+The objective is cost, not kilometres. Vehicle type $`k`$ has a hire fee $`f_k`$
+(zero for an own vehicle), a price per kilometre $`c^d_k`$ and per hour
+$`c^t_k`$; an order $`r`$ left out costs a penalty $`\pi_r`$:
 
 ```math
 \min \sum_{\text{routes}} \Big( f_k + c^d_k \sum d_{ij} + c^t_k \big(\textstyle\sum t_{ij} + \sum s_i\big) \Big) \;+\; \sum_{r\ \text{unserved}} \pi_r
 ```
 
 For a fixed order of stops the schedule is a system of difference
-constraints on the service starts $B_i$:
+constraints on the service starts $`B_i`$:
 
 ```math
 e_i \le B_i \le l_i, \qquad
@@ -230,14 +230,14 @@ backward pass over the route
 \mathrm{late}_k = \min\big(l_k,\; \mathrm{late}_{k+1} - s_k - t_{k,k+1}\big)
 ```
 
-tell at once whether order $u$ fits between $v_i$ and $v_{i+1}$:
-$b_u = \max(\mathrm{begin}_i + s_i + t_{iu},\, e_u) \le l_u$ and
-$b_u + s_u + t_{u,i+1} \le \mathrm{late}_{i+1}$.
+tell at once whether order $`u`$ fits between $`v_i`$ and $`v_{i+1}`$:
+$`b_u = \max(\mathrm{begin}_i + s_i + t_{iu},\, e_u) \le l_u`$ and
+$`b_u + s_u + t_{u,i+1} \le \mathrm{late}_{i+1}`$.
 
 Once routes exist, the best vehicle type for each is a transportation problem:
 the constraint matrix is totally unimodular, so a min-cost flow solves it
 without a MIP. The routes the search has found can be recombined by set
-partitioning over the pool $\Omega$:
+partitioning over the pool $`\Omega`$:
 
 ```math
 \min \sum_{\rho \in \Omega} c_\rho x_\rho + \sum_r \pi_r y_r
