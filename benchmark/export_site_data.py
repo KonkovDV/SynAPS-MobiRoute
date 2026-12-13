@@ -4,7 +4,8 @@ Solves Cordeau a2-16 with the exact CP-SAT model, verifies the plan with the
 independent verifier and writes:
 
 * ``site/data/a2-16.json``: instance, verified optimal routes, service starts;
-* ``docs/img`` and ``site/assets``: route map and timeline SVGs.
+* ``docs/img`` and ``site/assets``: route map and timeline SVGs (the site's
+  timeline also in Russian).
 
 Usage:
   python benchmark/export_site_data.py
@@ -71,6 +72,11 @@ def main() -> None:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "a2-16-routes.svg").write_text(routes_svg, encoding="utf-8")
         (folder / "a2-16-timeline.svg").write_text(timeline, encoding="utf-8")
+    # The site shows the timeline in the reader's language.
+    timeline_ru = timeline_svg(
+        instance, verdict, title="Cordeau a2-16: когда обслуживается каждая заявка", lang="ru"
+    )
+    (ROOT / "site" / "assets" / "a2-16-timeline.ru.svg").write_text(timeline_ru, encoding="utf-8")
     print(f"a2-16: cost {verdict.cost:.5f}, status {run.status}, sha256 {digest[:12]}")
 
 

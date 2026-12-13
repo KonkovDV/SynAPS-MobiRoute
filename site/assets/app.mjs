@@ -1,6 +1,6 @@
 // Page behaviour. Everything here is progressive: the content is in the HTML,
 // this file adds motion and the interactive verifier.
-import { nodeName, phrase, verifyRoute } from "./verifier.mjs";
+import { nodeName, phrase, phraseLegs, verifyRoute } from "./verifier.mjs";
 
 const root = document.documentElement;
 const $ = (id) => document.getElementById(id);
@@ -8,6 +8,12 @@ const NS = "http://www.w3.org/2000/svg";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const lang = () => root.dataset.lang || "ru";
 const tr = (ru, en) => (lang() === "en" ? en : ru);
+// Numbers in text: a decimal comma in Russian, a point in English. SVG path
+// coordinates keep toFixed, they are not text.
+const num = (v, dec = 1) => {
+  const s = Number(v).toFixed(dec);
+  return lang() === "ru" ? s.replace(".", ",") : s;
+};
 const svgEl = (name, attrs = {}, parent) => {
   const el = document.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -28,6 +34,8 @@ function setLang(next) {
   btn.textContent = next === "ru" ? "EN" : "RU";
   // The accessible name starts with the visible label (WCAG 2.5.3, label in name).
   btn.setAttribute("aria-label", next === "ru" ? "EN: switch language to English" : "RU: переключить язык на русский");
+  $("theme").setAttribute("aria-label", next === "ru" ? "Тема: светлая или тёмная" : "Theme: light or dark");
+  $("menu").setAttribute("aria-label", next === "ru" ? "Разделы" : "Sections");
   document.title = next === "ru"
     ? "SynAPS-MobiRoute — маршрутизация смешанного парка"
     : "SynAPS-MobiRoute — routing for a mixed fleet";
@@ -94,16 +102,44 @@ const progress = document.createElement("div");
 progress.className = "progress";
 progress.setAttribute("aria-hidden", "true");
 document.body.prepend(progress);
+// The capsule turns to dark glass while it floats over the dark hero.
+const nav = document.querySelector(".nav");
+const heroBox = $("top");
+const paintTone = () => {
+  const box = nav.firstElementChild.getBoundingClientRect();
+  if (heroBox.getBoundingClientRect().bottom > box.top + box.height / 2) nav.dataset.tone = "dark";
+  else delete nav.dataset.tone;
+};
+paintTone();
 let ticking = false;
-addEventListener("scroll", () => {
+const onScroll = () => {
   if (ticking) return;
   ticking = true;
   requestAnimationFrame(() => {
     const max = document.documentElement.scrollHeight - innerHeight;
     progress.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
+    paintTone();
     ticking = false;
   });
-}, { passive: true });
+};
+addEventListener("scroll", onScroll, { passive: true });
+addEventListener("resize", onScroll, { passive: true });
+
+/* ---------- the menu of sections on narrow screens ---------- */
+const menuBtn = $("menu");
+const setMenu = (open) => {
+  nav.classList.toggle("open", open);
+  menuBtn.setAttribute("aria-expanded", String(open));
+};
+menuBtn.addEventListener("click", () => setMenu(!nav.classList.contains("open")));
+$("nav-links").addEventListener("click", (e) => { if (e.target.closest("a")) setMenu(false); });
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !nav.classList.contains("open")) return;
+  setMenu(false);
+  menuBtn.focus();
+});
+document.addEventListener("click", (e) => { if (!nav.contains(e.target)) setMenu(false); });
+matchMedia("(min-width: 1121px)").addEventListener("change", (e) => { if (e.matches) setMenu(false); });
 
 /* ---------- the menu marks the section being read ---------- */
 const navLinks = [...document.querySelectorAll(".links a[href^='#']")];
@@ -125,20 +161,6 @@ document.querySelectorAll(".card, .ba, .insight").forEach((card) => {
     card.style.setProperty("--my", `${e.clientY - r.top}px`);
   });
 });
-
-const sup = document.querySelector(".big-num .mega sup");
-if (sup) {
-  onReveal.set(sup.closest(".reveal"), () => {
-    if (reduce.matches) return;
-    const t0 = performance.now();
-    const tick = (t) => {
-      const k = Math.min(1, (t - t0) / 1600);
-      sup.textContent = String(Math.round(30 * (1 - (1 - k) ** 3)));
-      if (k < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-}
 
 document.querySelectorAll("[data-copy]").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -353,13 +375,13 @@ function race(lab) {
     if (b.proven) return "✓";
     if (b.matched) return "=";
     if (b.x.feasible && !b.x.verified && b.x.served) return b.x.served;
-    if (b.x.gap_to_published_pct != null) return `+${b.x.gap_to_published_pct.toFixed(1)}%`;
+    if (b.x.gap_to_published_pct != null) return `+${num(b.x.gap_to_published_pct, 1)}%`;
     return "✕";
   };
   const finish = (b) => {
     b.fill.style.width = `${Math.max(0.8, (b.x.seconds / horizon) * 100)}%`;
     b.fill.classList.toggle("alt", !b.proven);
-    b.v.textContent = `${b.x.seconds.toFixed(1)} ${s()} ${mark(b)}`;
+    b.v.textContent = `${num(b.x.seconds, 1)} ${s()} ${mark(b)}`;
   };
   const run = () => {
     cancelAnimationFrame(raf);
@@ -373,7 +395,7 @@ function race(lab) {
         if (sim >= b.x.seconds) { finish(b); continue; }
         alive = true;
         b.fill.style.width = `${(sim / horizon) * 100}%`;
-        b.v.textContent = `${sim.toFixed(1)} ${s()}`;
+        b.v.textContent = `${num(sim, 1)} ${s()}`;
       }
       if (alive) raf = requestAnimationFrame(tick);
     };
@@ -387,14 +409,83 @@ function race(lab) {
   for (const x of lab.literature) {
     const ok = x.status === "OPTIMAL";
     const row = body.insertRow();
-    const cost = x.cost == null ? (x.bound == null ? "—" : `≥ ${x.bound.toFixed(2)}`) : x.cost.toFixed(2);
+    const cost = x.cost == null ? (x.bound == null ? "—" : `≥ ${num(x.bound, 2)}`) : num(x.cost, 2);
     row.innerHTML = `<th scope="row"></th><td><span class="pill ${ok ? "ok" : "mid"}"></span></td><td class="num"></td><td class="num"></td>`;
     row.cells[0].textContent = x.solver;
     const partial = x.feasible && !x.verified && x.served;
     row.cells[1].firstChild.textContent = partial ? `${x.status} · ${x.served}` : x.status;
     row.cells[2].textContent = cost;
-    row.cells[3].textContent = x.seconds.toFixed(1);
+    row.cells[3].textContent = num(x.seconds, 1);
   }
+}
+
+/* ---------- the certificate as a sum ---------- */
+// The rules of a negative cycle, in its direction. Consecutive travel legs
+// make one step, so even a cycle of twenty edges stays a short list.
+function certSteps(edges) {
+  const steps = [];
+  for (const e of edges) {
+    const travel = e.label.startsWith("TRAVEL");
+    const last = steps.at(-1);
+    if (travel && last?.travel) { last.weight += e.weight; last.labels.push(e.label); }
+    else steps.push({ weight: e.weight, labels: [e.label], travel });
+  }
+  return steps;
+}
+
+// A waterfall: each bar is one rule of the cycle, read from the zero clock,
+// and the last bar is their sum, minus the missing minutes. Text keeps the
+// text inks; blue and orange are the validated pair of the page.
+function budgetChart(host, steps) {
+  const minus = (v) => {
+    const r = Math.round(Math.abs(v) * 100) / 100;
+    const s = Number.isInteger(r) ? num(r, 0) : num(r, 2);
+    return v < 0 ? `−${s}` : `+${s}`;
+  };
+  const W = Math.round(Math.max(300, Math.min(520, host.clientWidth || 420)));
+  const H = 210;
+  const [ml, mr, mt, mb] = [4, 4, 22, 44];
+  const cols = steps.length + 1;
+  const colW = (W - ml - mr) / cols;
+  const barW = Math.min(46, colW * 0.62);
+  const fs = cols > 7 ? 11 : 12.5;
+  let level = 0;
+  const bars = steps.map((s) => { const from = level; level += s.weight; return { from, to: level, w: s.weight }; });
+  const lo = Math.min(0, ...bars.map((b) => b.to));
+  const hi = Math.max(0, ...bars.map((b) => Math.max(b.from, b.to)));
+  const y = (v) => mt + ((hi - v) / (hi - lo || 1)) * (H - mt - mb);
+  const total = level;
+  const label = `${tr("Сумма условий цикла", "Sum of the cycle's rules")}: ${steps.map((s) => minus(s.weight)).join(" ")} = ${minus(total)} ${tr("мин", "min")}`;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": label }, host);
+  const text = (x, yy, s, attrs = {}) => {
+    const t = svgEl("text", { x, y: yy, "text-anchor": "middle", "font-size": fs, fill: "var(--ink)", ...attrs }, svg);
+    t.textContent = s;
+    return t;
+  };
+  bars.forEach((b, i) => {
+    const cx = ml + colW * (i + 0.5);
+    const top = y(Math.max(b.from, b.to));
+    const bottom = y(Math.min(b.from, b.to));
+    svgEl("rect", { x: cx - barW / 2, y: top, width: barW, height: Math.max(2, bottom - top), rx: 3, fill: b.w >= 0 ? "var(--s1)" : "var(--s2)" }, svg);
+    svgEl("line", { x1: cx + barW / 2, x2: cx + colW - barW / 2, y1: y(b.to), y2: y(b.to), stroke: "var(--muted)", "stroke-dasharray": "3 3" }, svg);
+    text(cx, b.w >= 0 ? top - 7 : bottom + 15, minus(b.w), { "font-weight": 600 });
+    text(cx, H - 8, String(i + 1), { fill: "var(--muted)" });
+  });
+  const cx = ml + colW * (cols - 0.5);
+  // The sum is drawn as an outline, so it differs from the steps by its form too.
+  svgEl("rect", { x: cx - barW / 2 + 1, y: y(0), width: barW - 2, height: Math.max(2, y(total) - y(0) - 1), rx: 3, fill: "color-mix(in srgb, var(--bad) 14%, transparent)", stroke: "var(--bad)", "stroke-width": 2 }, svg);
+  text(cx, y(total) + 15, minus(total), { "font-weight": 700, fill: "var(--bad)" });
+  text(cx, H - 8, "Σ", { fill: "var(--muted)" });
+  svgEl("line", { x1: ml, x2: W - mr, y1: y(0), y2: y(0), stroke: "var(--ink2)", "stroke-width": 1 }, svg);
+  text(ml + 2, y(0) - 5, "0", { "text-anchor": "start", fill: "var(--muted)", "font-size": 11 });
+  const key = document.createElement("div");
+  key.className = "legend budget-key";
+  key.innerHTML = [
+    ["var(--s1)", tr("добавляет минуты", "adds minutes")],
+    ["var(--s2)", tr("отнимает минуты", "takes minutes away")],
+    ["var(--bad)", tr("сумма: дефицит", "sum: the shortfall"), "ring"],
+  ].map(([c, t, ring]) => `<span><i class="dot${ring ? " ring" : ""}" style="--c: ${c}"></i>${t}</span>`).join("");
+  host.appendChild(key);
 }
 
 /* ---------- the lab: edit a route, the verifier answers ---------- */
@@ -413,12 +504,16 @@ function laboratory(inst) {
     map.textContent = "";
     const hot = new Set();
     const hotEdges = new Set();
+    // Stops named by a window or a ride limit get a label; stops that are only
+    // on travel legs get the ring alone, so a long cycle does not bury the map.
+    const named = new Set();
     for (const label of verdict.certificate?.constraints ?? []) {
       const [kind, ref] = label.split(/:(.*)/s);
       if (kind === "TRAVEL") { hotEdges.add(ref); ref.split("->").forEach((x) => hot.add(Number(x))); }
-      else if (kind === "RIDE") { hot.add(Number(ref)); hot.add(Number(ref) + n); }
-      else if (kind !== "DURATION") hot.add(Number(ref));
+      else if (kind === "RIDE") { [Number(ref), Number(ref) + n].forEach((x) => { hot.add(x); named.add(x); }); }
+      else if (kind !== "DURATION") { hot.add(Number(ref)); named.add(Number(ref)); }
     }
+    if (hot.size <= 3) hot.forEach((x) => named.add(x));
     routes.forEach((route, r) => {
       const seq = [0, ...route, 2 * n + 1];
       const d = seq.map((k, i) => `${i ? "L" : "M"}${pt(k).map((v) => v.toFixed(1)).join(" ")}`).join(" ");
@@ -438,7 +533,7 @@ function laboratory(inst) {
       if (isHot) svgEl("circle", { cx, cy, r: 13, fill: "none", stroke: "var(--bad)", "stroke-width": 2.5, class: "hot" }, map);
       if (node === selected) svgEl("circle", { cx, cy, r: 11, fill: "none", stroke: "var(--ink)", "stroke-width": 2 }, map);
       svgEl("circle", { cx, cy, r: 5.5, fill: pickup ? COLORS[active] : "var(--card-on-alt)", stroke: COLORS[active], "stroke-width": 2.2 }, map);
-      if (isHot || node === selected) {
+      if (named.has(node) || node === selected) {
         const text = svgEl("text", { x: cx + 12, y: cy - 10, "font-size": 12, "font-weight": 700, fill: isHot ? "var(--bad)" : "var(--ink)" }, map);
         text.textContent = nodeName(inst, node, lang());
       }
@@ -452,26 +547,32 @@ function laboratory(inst) {
     const was = box.dataset.state;
     const delta = planCost - inst.cost;
     const structural = verdict.violations.filter((v) => !v.startsWith("SCHEDULE") && !v.startsWith("NEGATIVE"));
-    const stats = `<dl><div><dt>${tr("план", "plan")}</dt><dd>${planCost.toFixed(2)}</dd></div><div><dt>${tr("маршрут", "route")}</dt><dd>${verdict.cost.toFixed(2)}</dd></div><div><dt>${tr("макс. поездка", "longest ride")}</dt><dd>${verdict.starts ? `${verdict.maxRide.toFixed(1)} ${tr("мин", "min")}` : "—"}</dd></div></dl>`;
+    const stats = `<dl><div><dt>${tr("план", "plan")}</dt><dd>${num(planCost, 2)}</dd></div><div><dt>${tr("маршрут", "route")}</dt><dd>${num(verdict.cost, 2)}</dd></div><div><dt>${tr("макс. поездка", "longest ride")}</dt><dd>${verdict.starts ? `${num(verdict.maxRide, 1)} ${tr("мин", "min")}` : "—"}</dd></div></dl>`;
     let html;
     let state;
     if (verdict.feasible && Math.abs(delta) < 1e-6) {
       state = "ok";
-      html = `<p class="state">✓ ${tr("выполним · доказанный оптимум", "feasible · proven optimum")}</p><h3>${tr("Дешевле не бывает", "It cannot get cheaper")}</h3><p>${tr("CP-SAT доказал, что план со стоимостью меньше 294.25 не существует. Не верите? Сдвиньте любую остановку и попробуйте найти.", "CP-SAT proved that no plan costs less than 294.25. Do not take our word for it: move any stop and try.")}</p>${stats}`;
+      const best = num(inst.published, 2);
+      html = `<p class="state">✓ ${tr("выполним · доказанный оптимум", "feasible · proven optimum")}</p><h3>${tr("Дешевле не бывает", "It cannot get cheaper")}</h3><p>${tr(`CP-SAT доказал, что плана дешевле ${best} не существует. Не верите? Сдвиньте любую остановку и попробуйте найти.`, `CP-SAT proved that no plan costs less than ${best}. Do not take our word for it: move any stop and try.`)}</p>${stats}`;
     } else if (verdict.feasible) {
       state = "ok";
-      html = `<p class="state">✓ ${tr("выполним", "feasible")}</p><h3>${tr("Расписание существует, но план стал дороже", "A schedule exists, but the plan got more expensive")}</h3><p class="deficit">+${delta.toFixed(2)}</p><p>${tr("к стоимости оптимального плана", "over the optimal plan")} (+${((delta / inst.cost) * 100).toFixed(1)}%)</p>${stats}`;
+      html = `<p class="state">✓ ${tr("выполним", "feasible")}</p><h3>${tr("Расписание существует, но план стал дороже", "A schedule exists, but the plan got more expensive")}</h3><p class="deficit">+${num(delta, 2)}</p><p>${tr("к стоимости оптимального плана", "over the optimal plan")} (+${num((delta / inst.cost) * 100, 1)}%)</p>${stats}`;
     } else {
       state = "bad";
-      const items = [...structural, ...(verdict.certificate?.constraints ?? [])].map((label) => `<li>${phrase(inst, label, lang())}</li>`).join("");
-      const head = verdict.certificate
-        ? `<h3>${tr("Никакое расписание не спасёт эту последовательность", "No schedule can save this sequence")}</h3><p class="deficit">${verdict.certificate.shortBy.toFixed(2)}</p><p>${tr("минут не хватает. Конфликтуют:", "minutes short. In conflict:")}</p>`
+      const cert = verdict.certificate;
+      const broken = structural.length
+        ? `<ul>${structural.map((label) => `<li>${phrase(inst, label, lang())}</li>`).join("")}</ul>`
+        : "";
+      const rule = (s) => (s.labels.length > 1 ? phraseLegs(inst, s.labels, lang()) : phrase(inst, s.labels[0], lang()));
+      const head = cert
+        ? `<h3>${tr("Никакое расписание не спасёт эту последовательность", "No schedule can save this sequence")}</h3><p class="deficit">${num(cert.shortBy, 2)}</p><p>${tr("минут не хватает. Эти условия не выполняются вместе: сложите их по порядку, и сумма уйдёт ниже нуля.", "minutes short. These rules cannot all hold: add them up in order and the sum ends below zero.")}</p><div class="budget" id="budget"></div><ol class="cert-steps">${certSteps(cert.edges).map((s) => `<li>${rule(s)}</li>`).join("")}</ol>`
         : `<h3>${tr("Нарушена структура маршрута", "The route structure is broken")}</h3>`;
-      html = `<p class="state">✕ ${tr("невыполним", "infeasible")}</p>${head}<ul>${items}</ul>${stats}`;
+      html = `<p class="state">✕ ${tr("невыполним", "infeasible")}</p>${head}${broken}${stats}`;
     }
     box.className = `verdict ${state}`;
     box.dataset.state = state;
     box.innerHTML = html;
+    if (verdict.certificate) budgetChart($("budget"), certSteps(verdict.certificate.edges));
     if (was && was !== state && !reduce.matches) {
       box.animate([{ transform: "scale(.985)" }, { transform: "scale(1.012)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
     }
@@ -573,7 +674,7 @@ const near = (el, fn) => {
 setLang(new URLSearchParams(location.search).get("lang") || store.get("mr-lang") || "ru");
 load("data/a2-16.json").then((inst) => { hero(inst); near($("lab"), () => laboratory(inst)); }).catch((err) => console.error(err));
 near($("proof"), () => load("data/solver-lab.json").then(race).catch((err) => console.error(err)));
-const ctx = { $, tr, lang, svgEl, reduce, rerender, onReveal, load, near };
+const ctx = { $, tr, num, lang, svgEl, reduce, rerender, onReveal, load, near };
 // The hero only needs the verifier. Fleet, sheets and prices arrive with
 // their section, so the first screen does not download them.
 const boot = (els, href, start) => {

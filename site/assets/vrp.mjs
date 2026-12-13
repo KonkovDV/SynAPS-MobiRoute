@@ -9,6 +9,10 @@ const CLASS_NAME = {
   tractor_20t: ["Тягач 20 т", "Tractor 20 t"],
 };
 const PLANT_NAME = [["тягач", "tow tractor"], ["бортовой с краном", "flatbed + crane"], ["крытый фургон", "covered van"]];
+// Plant types take blue, orange and aqua: the three slots that stay apart for
+// every reader on a map, where any two marks can meet (checked all-pairs for
+// colour vision deficiency in both themes).
+const TYPE_SLOT = [0, 3, 1];
 const FAMILY = [
   ["solomon", "Solomon · VRPTW", "56"],
   ["lilim", "Li & Lim · PDPTW", "1"],
@@ -34,64 +38,112 @@ const hhmm = (t) => {
 };
 
 /* ---------- mixed fleet ---------- */
+// Small multiples: one panel per vehicle class, the class in its colour over the
+// rest of the plan in grey. Four classes on one map cannot all be told apart
+// (amber and orange merge for a deuteranope); four panels need no colour at all
+// to tell the classes apart, and the colour still ties each panel to its row.
 function fleet({ $, tr, svgEl, reduce, rerender }, data) {
   const svg = $("fleet-map");
   const input = $("fleet-n");
-  const pad = 30;
+  const S = 300; // panel side in the 600 x 600 view
+  const HEAD = 34; // room for the panel title
+  const side = S - HEAD - 14;
   const xs = data.nodes.map((n) => n.x);
   const ys = data.nodes.map((n) => n.y);
   const lo = Math.min(...xs, ...ys);
   const span = Math.max(Math.max(...xs) - lo, Math.max(...ys) - lo) || 1;
-  const px = (n) => pad + ((data.nodes[n].x - lo) / span) * (600 - 2 * pad);
-  const py = (n) => 600 - pad - ((data.nodes[n].y - lo) / span) * (600 - 2 * pad);
+  const ox = (p) => (p % 2) * S + (S - side) / 2;
+  const oy = (p) => Math.floor(p / 2) * S + HEAD;
+  const px = (p, n) => ox(p) + ((data.nodes[n].x - lo) / span) * side;
+  const py = (p, n) => oy(p) + side - ((data.nodes[n].y - lo) / span) * side;
   const clsIndex = (t) => CLASS_ORDER.indexOf(data.types[t].cls);
-  const grid = svgEl("g", { stroke: "var(--grid)", "stroke-width": 1 }, svg);
-  for (let k = 0; k <= 6; k++) {
-    const v = pad + (k / 6) * (600 - 2 * pad);
-    svgEl("line", { x1: v, y1: pad, x2: v, y2: 600 - pad }, grid);
-    svgEl("line", { x1: pad, y1: v, x2: 600 - pad, y2: v }, grid);
-  }
-  const base = svgEl("g", {}, svg);
-  const layer = svgEl("g", {}, svg);
-  const top = svgEl("g", {}, svg);
-  const last = data.days[data.days.length - 1];
-  const used = new Set(last.routes.flatMap((r) => r.nodes));
-  for (const n of used) svgEl("circle", { cx: px(n), cy: py(n), r: 2.2, fill: "var(--muted)", opacity: 0.25 }, base);
-  for (const d of data.depots) {
-    svgEl("rect", { x: px(d) - 8, y: py(d) - 8, width: 16, height: 16, rx: 4, fill: "var(--ink)" }, top);
-    const t = svgEl("text", { x: px(d) + 12, y: py(d) + 4, "font-size": 13, "font-weight": 700, fill: "var(--ink)" }, top);
-    t.textContent = data.nodes[d].name;
-  }
   const depotOf = (t) => data.types[t].depot;
+  const DEPOT = { DC: ["склад", "DC"], terminal: ["терминал", "terminal"] };
+
+  const frame = svgEl("g", { stroke: "var(--grid)", "stroke-width": 1 }, svg);
+  svgEl("line", { x1: S, y1: 12, x2: S, y2: 2 * S - 12 }, frame);
+  svgEl("line", { x1: 12, y1: S, x2: 2 * S - 12, y2: S }, frame);
+  const panels = CLASS_ORDER.map((cls, p) => {
+    const g = svgEl("g", {}, svg);
+    const ghost = svgEl("g", {}, g);
+    const layer = svgEl("g", {}, g);
+    const top = svgEl("g", {}, g);
+    const x0 = (p % 2) * S + (S - side) / 2;
+    const y0 = Math.floor(p / 2) * S;
+    svgEl("circle", { cx: x0 + 5, cy: y0 + 20, r: 5, fill: `var(--c${p})` }, top);
+    const title = svgEl("text", { x: x0 + 16, y: y0 + 24.5, "font-size": 14, "font-weight": 650, fill: "var(--ink)" }, top);
+    const count = svgEl("text", { x: x0 + side, y: y0 + 24.5, "font-size": 13, fill: "var(--ink2)", "text-anchor": "end" }, top);
+    const idle = svgEl("text", { x: x0 + side / 2, y: oy(p) + side / 2, "font-size": 13, fill: "var(--ink2)", "text-anchor": "middle" }, top);
+    for (const d of data.depots) {
+      svgEl("rect", { x: px(p, d) - 5, y: py(p, d) - 5, width: 10, height: 10, rx: 3, fill: "var(--ink)" }, top);
+      const name = data.nodes[d].name;
+      const [ru, en] = DEPOT[name] ?? [name, name];
+      // A label that would cross into the next panel goes to the left of its square.
+      const flip = px(p, d) + 9 + 7 * Math.max(ru.length, en.length) > (p % 2) * S + S - 6;
+      for (const [code, label] of [["ru", ru], ["en", en]]) {
+        const t = svgEl("text", {
+          x: flip ? px(p, d) - 9 : px(p, d) + 9, y: py(p, d) + 4, "font-size": 11, "font-weight": 600,
+          fill: "var(--ink2)", "text-anchor": flip ? "end" : "start", lang: code,
+        }, top);
+        t.textContent = label;
+      }
+    }
+    return { cls, ghost, layer, title, count, idle };
+  });
+
+  const pathOf = (p, route) => {
+    const depot = depotOf(route.type);
+    return [depot, ...route.nodes, depot].map((n, i) => `${i ? "L" : "M"}${px(p, n).toFixed(1)} ${py(p, n).toFixed(1)}`).join(" ");
+  };
 
   function draw(k, animate) {
     const day = data.days[k];
     $("fleet-n-val").textContent = String(day.orders);
-    layer.textContent = "";
-    const pickups = new Set(day.transfers.map((p) => p[0]));
-    day.routes.forEach((route, r) => {
-      const ci = clsIndex(route.type);
-      const depot = depotOf(route.type);
-      const seq = [depot, ...route.nodes, depot];
-      const d = seq.map((n, i) => `${i ? "L" : "M"}${px(n).toFixed(1)} ${py(n).toFixed(1)}`).join(" ");
-      const path = svgEl("path", {
-        d,
-        fill: "none",
-        stroke: `var(--c${ci})`,
-        "stroke-width": 2.2,
-        "stroke-linejoin": "round",
-        opacity: 0.9,
-        "stroke-dasharray": data.types[route.type].hired ? "6 5" : "none",
-      }, layer);
-      if (animate && !reduce.matches && !data.types[route.type].hired) {
-        const len = path.getTotalLength();
-        path.style.strokeDasharray = `${len}`;
-        path.style.strokeDashoffset = `${len}`;
-        path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 900 + 25 * r, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
-      }
-      for (const n of route.nodes) {
-        const pick = pickups.has(n);
-        svgEl("circle", { cx: px(n), cy: py(n), r: 3.6, fill: pick ? "var(--card-on-bg)" : `var(--c${ci})`, stroke: `var(--c${ci})`, "stroke-width": pick ? 2 : 0 }, layer);
+    const pickups = new Set(day.transfers.map((t) => t[0]));
+    panels.forEach((panel, p) => {
+      panel.ghost.textContent = "";
+      panel.layer.textContent = "";
+      panel.title.textContent = tr(...CLASS_NAME[panel.cls]);
+      const own = data.types.find((t) => t.cls === panel.cls && !t.hired);
+      const hired = data.types.find((t) => t.cls === panel.cls && t.hired);
+      const usedOwn = day.byType[own.id] || 0;
+      const usedHired = day.byType[hired.id] || 0;
+      panel.count.textContent = usedHired
+        ? tr(`своих ${usedOwn}, наёмных ${usedHired}`, `${usedOwn} own, ${usedHired} hired`)
+        : tr(`своих ${usedOwn}`, `${usedOwn} own`);
+      panel.idle.textContent = usedOwn + usedHired ? "" : tr("в этот день не выезжает", "stays in today");
+      let r = 0;
+      for (const route of day.routes) {
+        if (clsIndex(route.type) !== p) {
+          svgEl("path", { d: pathOf(p, route), fill: "none", stroke: "var(--muted)", "stroke-width": 1, opacity: 0.22, "stroke-linejoin": "round" }, panel.ghost);
+          continue;
+        }
+        const hiredRoute = data.types[route.type].hired;
+        const path = svgEl("path", {
+          d: pathOf(p, route),
+          fill: "none",
+          stroke: `var(--c${p})`,
+          "stroke-width": 2,
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+          "stroke-dasharray": hiredRoute ? "6 5" : "none",
+        }, panel.layer);
+        if (animate && !reduce.matches && !hiredRoute) {
+          const len = path.getTotalLength();
+          path.style.strokeDasharray = `${len}`;
+          path.style.strokeDashoffset = `${len}`;
+          path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 900 + 40 * r, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+        }
+        r += 1;
+        for (const n of route.nodes) {
+          const pick = pickups.has(n);
+          svgEl("circle", {
+            cx: px(p, n), cy: py(p, n), r: 3,
+            fill: pick ? "var(--card-on-bg)" : `var(--c${p})`,
+            stroke: pick ? `var(--c${p})` : "var(--card-on-bg)",
+            "stroke-width": pick ? 1.6 : 1.4,
+          }, panel.layer);
+        }
       }
     });
     const rub = tr("₽", "RUB");
@@ -118,6 +170,10 @@ function fleet({ $, tr, svgEl, reduce, rerender }, data) {
       row.title = tr(`своих ${usedOwn} из ${own.units}, наёмных ${usedHired} из ${hired.units}`, `own ${usedOwn} of ${own.units}, hired ${usedHired} of ${hired.units}`);
       mix.appendChild(row);
     });
+    svg.setAttribute("aria-label", tr(
+      `Маршруты дня на ${day.orders} заказов, по панели на класс машин: ${panels.map((q) => q.title.textContent + " — " + q.count.textContent).join("; ")}`,
+      `Routes of a ${day.orders}-order day, one panel per vehicle class: ${panels.map((q) => q.title.textContent + ": " + q.count.textContent).join("; ")}`,
+    ));
   }
   input.addEventListener("input", () => draw(Number(input.value), true));
   rerender.push(() => draw(Number(input.value), false));
@@ -162,7 +218,7 @@ function buildTrack(data, p) {
 }
 
 function dispatch(ctx, plain, comparisons) {
-  const { $, tr, svgEl, reduce, rerender, load } = ctx;
+  const { $, tr, num, svgEl, reduce, rerender, load } = ctx;
   const svg = $("disp-map");
   const pad = 28;
   const ground = svgEl("g", {}, svg);
@@ -202,7 +258,7 @@ function dispatch(ctx, plain, comparisons) {
     for (const [, k] of sites) svgEl("rect", { x: X(k) - 5, y: Y(k) - 5, width: 10, height: 10, rx: 2, fill: "none", stroke: "var(--grid)", "stroke-width": 1.5 }, ground);
     svgEl("rect", { x: X(d.depot) - 8, y: Y(d.depot) - 8, width: 16, height: 16, rx: 4, fill: "var(--ink)" }, ground);
     tracks = d.plans.map((p) => {
-      const color = `var(--c${[0, 2, 3][p.type] ?? 0})`;
+      const color = `var(--c${TYPE_SLOT[p.type] ?? 0})`;
       const halo = svgEl("circle", { r: 13, fill: "none", stroke: "var(--rest)", "stroke-width": 3, opacity: 0 }, cars);
       const dot = svgEl("circle", { r: 7, fill: color, stroke: "#000", "stroke-width": 2 }, cars);
       return { p, color, dot, halo, ...buildTrack(d, p) };
@@ -255,7 +311,7 @@ function dispatch(ctx, plain, comparisons) {
       } else {
         text = `${d.id} ✕ ${reasonText(tr, d.why)}`;
       }
-      right = `${d.ms.toFixed(2)} ${tr("мс", "ms")}`;
+      right = `${num(d.ms, 2)} ${tr("мс", "ms")}`;
     }
     li.innerHTML = `<time>${hhmm(ev.t)}</time><span></span><span class="ms"></span>`;
     li.children[1].textContent = text;
@@ -315,8 +371,8 @@ function dispatch(ctx, plain, comparisons) {
     }
     $("disp-clock").textContent = hhmm(t);
     $("disp-acc").textContent = `${acc} / ${dec}`;
-    $("disp-resp").textContent = acc ? `${(resp / acc).toFixed(1)} ${tr("мин", "min")}` : "—";
-    $("disp-ms").textContent = dec ? `${(ms / dec).toFixed(2)} ${tr("мс", "ms")}` : "—";
+    $("disp-resp").textContent = acc ? `${num(resp / acc, 1)} ${tr("мин", "min")}` : "—";
+    $("disp-ms").textContent = dec ? `${num(ms / dec, 2)} ${tr("мс", "ms")}` : "—";
     $("disp-rest").textContent = String(begun);
   }
 
@@ -366,9 +422,9 @@ function dispatch(ctx, plain, comparisons) {
       tr_.innerHTML = "<th scope='row'></th><td></td><td></td><td></td>";
       const label = tr(...(names[r.policy] || [r.policy, r.policy]));
       tr_.cells[0].textContent = r.day === ruled ? `${label}${tr(", приказ № 160", ", Order No. 160")}` : label;
-      tr_.cells[1].textContent = `${(100 * r.acceptance_rate).toFixed(1)}%`;
-      tr_.cells[2].textContent = `${r.response_mean_min.toFixed(1)} ${tr("мин", "min")}`;
-      tr_.cells[3].textContent = r.decision_ms_mean >= 100 ? `${(r.decision_ms_mean / 1000).toFixed(1)} ${tr("с", "s")}` : `${r.decision_ms_mean.toFixed(2)} ${tr("мс", "ms")}`;
+      tr_.cells[1].textContent = `${num(100 * r.acceptance_rate, 1)}%`;
+      tr_.cells[2].textContent = `${num(r.response_mean_min, 1)} ${tr("мин", "min")}`;
+      tr_.cells[3].textContent = r.decision_ms_mean >= 100 ? `${num(r.decision_ms_mean / 1000, 1)} ${tr("с", "s")}` : `${num(r.decision_ms_mean, 2)} ${tr("мс", "ms")}`;
       const current = r.day === data.name && r.policy === data.policy;
       tr_.classList.toggle("on", current);
       if (current) tr_.setAttribute("aria-current", "true");
@@ -379,7 +435,7 @@ function dispatch(ctx, plain, comparisons) {
     const k = data.kpi || {};
     if (k.empty_km == null || !k.distance) return;
     const beta = (100 * (1 - k.empty_km / k.distance)).toFixed(0);
-    const nobody = k.uncarriable ? tr(` ${k.uncarriable} заявок не берёт ни один тип машины: из остальных принято ${(100 * k.acceptance_of_carriable).toFixed(1)}%.`, ` No vehicle type can carry ${k.uncarriable} of the orders; of the rest ${(100 * k.acceptance_of_carriable).toFixed(1)}% are accepted.`) : "";
+    const nobody = k.uncarriable ? tr(` ${k.uncarriable} заявок не берёт ни один тип машины: из остальных принято ${num(100 * k.acceptance_of_carriable, 1)}%.`, ` No vehicle type can carry ${k.uncarriable} of the orders; of the rest ${num(100 * k.acceptance_of_carriable, 1)}% are accepted.`) : "";
     const breaks = k.breaks ? tr(` Перерывов водителей: ${k.breaks}, каждый маршрут проверен по правилу.`, ` Drivers' breaks: ${k.breaks}, every route checked against the rule.`) : "";
     $("disp-empty").textContent = tr(
       `За смену: ${Math.round(k.distance)} км, из них порожних ${Math.round(k.empty_km)} (коэффициент использования пробега ${beta}%).`,
@@ -422,23 +478,23 @@ function dispatch(ctx, plain, comparisons) {
 /* ---------- benchmarks ---------- */
 function heatColor(r) {
   if (!(r.feasible && r.complete)) return "var(--bad)";
-  if (r.vehicle_delta > 0) return "color-mix(in srgb, var(--c4) 75%, transparent)";
-  if (r.vehicle_delta < 0) return "var(--good)";
+  if (r.vehicle_delta > 0) return "transparent";
+  if (r.vehicle_delta < 0) return "var(--heat0)";
   const g = r.gap_pct ?? 0;
-  if (g <= 0.01) return "var(--good)";
-  if (g <= 1) return "color-mix(in srgb, var(--good) 55%, transparent)";
-  if (g <= 3) return "color-mix(in srgb, var(--c2) 75%, transparent)";
-  return "color-mix(in srgb, var(--c3) 85%, transparent)";
+  if (g <= 0.01) return "var(--heat0)";
+  if (g <= 1) return "var(--heat1)";
+  if (g <= 3) return "var(--heat2)";
+  return "var(--heat3)";
 }
 
-function bench({ $, tr, rerender, onReveal }, data, comparisons) {
+function bench({ $, tr, num, lang, rerender, onReveal }, data, comparisons) {
   const host = $("heat");
   const render = () => {
     host.textContent = "";
     const tip = document.createElement("p");
     tip.className = "heat-tip";
     tip.setAttribute("aria-live", "polite");
-    tip.textContent = tr("Наведите на клетку, чтобы увидеть инстанс.", "Hover a cell to see the instance.");
+    tip.textContent = tr("Наведите на клетку, чтобы увидеть задачу.", "Hover a cell to see the instance.");
     for (const [key, label] of FAMILY) {
       const rows = data.rows.filter((r) => r.family === key);
       if (!rows.length) continue;
@@ -446,16 +502,17 @@ function bench({ $, tr, rerender, onReveal }, data, comparisons) {
       const line = document.createElement("div");
       line.className = "heat-row";
       const fleetNote = s.at_reference_fleet == null ? "" : tr(`${s.at_reference_fleet}/${s.instances} при том же числе машин · `, `${s.at_reference_fleet}/${s.instances} at the reference fleet · `);
-      const gapNote = s.median_gap_pct == null ? "" : tr(`медиана ${s.median_gap_pct.toFixed(2)}%`, `median ${s.median_gap_pct.toFixed(2)}%`);
-      line.innerHTML = `<h4>${label}<small>${fleetNote}${gapNote}</small></h4><div class="cells"></div>`;
+      const gapNote = s.median_gap_pct == null ? "" : tr(`медиана ${num(s.median_gap_pct, 2)}%`, `median ${num(s.median_gap_pct, 2)}%`);
+      line.innerHTML = `<h3>${label}<small>${fleetNote}${gapNote}</small></h3><div class="cells"></div>`;
       const cells = line.querySelector(".cells");
       for (const r of rows) {
         const b = document.createElement("button");
         b.type = "button";
         b.style.setProperty("--h", heatColor(r));
+        if (r.vehicle_delta > 0) b.classList.add("more");
         const ref = r.ref_vehicles == null ? "" : tr(` (лучшее известное ${r.ref_vehicles})`, ` (best known ${r.ref_vehicles})`);
-        const gap = r.vehicle_delta > 0 ? tr(`на ${r.vehicle_delta} машину больше`, `${r.vehicle_delta} more vehicle`) : r.gap_pct == null ? "—" : `${r.gap_pct.toFixed(2)}%`;
-        const text = `<b>${r.instance}</b> · ${r.requests} ${tr("заказов", "orders")} · ${tr("машин", "vehicles")} ${r.vehicles}${ref} · ${r.cost.toFixed(2)} ${tr("против", "vs")} ${r.ref_cost.toFixed(2)} · ${tr("разрыв", "gap")} ${gap} · ${r.seconds.toFixed(1)} ${tr("с", "s")}`;
+        const gap = r.vehicle_delta > 0 ? tr(`на ${r.vehicle_delta} машину больше`, `${r.vehicle_delta} more vehicle`) : r.gap_pct == null ? "—" : `${num(r.gap_pct, 2)}%`;
+        const text = `<b>${r.instance}</b> · ${r.requests} ${tr("заказов", "orders")} · ${tr("машин", "vehicles")} ${r.vehicles}${ref} · ${num(r.cost, 2)} ${tr("против", "vs")} ${num(r.ref_cost, 2)} · ${tr("разрыв", "gap")} ${gap} · ${num(r.seconds, 1)} ${tr("с", "s")}`;
         b.setAttribute("aria-label", text.replace(/<[^>]+>/g, ""));
         const show = () => { tip.innerHTML = text; };
         b.addEventListener("mouseenter", show);
@@ -467,14 +524,15 @@ function bench({ $, tr, rerender, onReveal }, data, comparisons) {
     }
     const key = document.createElement("div");
     key.className = "heat-key";
+    // One hue, light to dark as the gap grows; an extra vehicle is a hollow cell.
     const entries = [
-      ["var(--good)", tr("лучшее известное или лучше", "best known or better")],
-      ["color-mix(in srgb, var(--good) 55%, transparent)", "≤ 1%"],
-      ["color-mix(in srgb, var(--c2) 75%, transparent)", "1–3%"],
-      ["color-mix(in srgb, var(--c3) 85%, transparent)", "> 3%"],
-      ["color-mix(in srgb, var(--c4) 75%, transparent)", tr("+1 машина", "+1 vehicle")],
+      ["var(--heat0)", tr("лучшее известное или лучше", "best known or better"), ""],
+      ["var(--heat1)", "≤ 1%", ""],
+      ["var(--heat2)", "1–3%", ""],
+      ["var(--heat3)", "> 3%", ""],
+      ["transparent", tr("на машину больше", "one more vehicle"), "more"],
     ];
-    key.innerHTML = entries.map(([c, l]) => `<span><i style="--h:${c}"></i>${l}</span>`).join("");
+    key.innerHTML = entries.map(([c, l, cls]) => `<span><i class="${cls}" style="--h:${c}"></i>${l}</span>`).join("");
     host.appendChild(key);
     host.appendChild(tip);
   };
@@ -486,8 +544,8 @@ function bench({ $, tr, rerender, onReveal }, data, comparisons) {
     if (!exact) return;
     $("exact-stat").innerHTML = `${exact.alns_matches_optimum}<small>/${exact.proven_optimal}</small>`;
     $("exact-text").textContent = tr(
-      `Случайные задачи с полным набором ограничений — несколько типов машин, вектор ёмкости, навыки, лимит поездки, смены, необязательные заказы. CP-SAT доказывает оптимум (в среднем ${exact.mean_exact_seconds} с), ALNS находит его за ${exact.mean_alns_seconds} с.`,
-      `Random instances with every constraint: several vehicle types, capacity vector, skills, ride limits, shifts, optional orders. CP-SAT proves the optimum (${exact.mean_exact_seconds} s on average); ALNS finds it in ${exact.mean_alns_seconds} s.`,
+      `Случайные задачи с полным набором ограничений — несколько типов машин, вектор ёмкости, навыки, лимит поездки, смены, необязательные заказы. CP-SAT доказывает оптимум (в среднем ${num(exact.mean_exact_seconds, 2)} с), ALNS находит его за ${num(exact.mean_alns_seconds, 2)} с.`,
+      `Random instances with every constraint: several vehicle types, capacity vector, skills, ride limits, shifts, optional orders. CP-SAT proves the optimum (${num(exact.mean_exact_seconds, 2)} s on average); ALNS finds it in ${num(exact.mean_alns_seconds, 2)} s.`,
     );
     const stat = document.getElementById("stat-exact");
     if (stat) { stat.dataset.count = String(exact.alns_matches_optimum); stat.dataset.suf = `/${exact.proven_optimal}`; stat.textContent = `${exact.alns_matches_optimum}/${exact.proven_optimal}`; }
@@ -507,7 +565,7 @@ function bench({ $, tr, rerender, onReveal }, data, comparisons) {
       row.className = "vs-row";
       row.innerHTML = `<span class="lbl"></span><div class="tracks"><div class="track"><div class="fill a"></div></div><div class="track"><div class="fill b"></div></div></div>`;
       row.querySelector(".lbl").textContent = labelFn(r);
-      row.title = `${labelFn(r)}: ${va.toFixed(2)} / ${vb.toFixed(2)}`;
+      row.title = `${labelFn(r)}: ${num(va, 2)} / ${num(vb, 2)}`;
       el.appendChild(row);
       const [fa, fb] = row.querySelectorAll(".fill");
       fills.push([fa, (100 * va) / top], [fb, (100 * vb) / top]);
@@ -543,7 +601,7 @@ function bench({ $, tr, rerender, onReveal }, data, comparisons) {
     speed,
     "native_ms_per_iteration",
     "python_ms_per_iteration",
-    (r) => `${r.case.split(",")[0]} ×${r.speedup}`,
+    (r) => `${r.case.split(",")[0]} ×${String(r.speedup).replace(".", lang() === "ru" ? "," : ".")}`,
     (r, side) => r[side],
   );
   speedRender();

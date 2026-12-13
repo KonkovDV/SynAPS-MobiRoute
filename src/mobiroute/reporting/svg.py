@@ -45,11 +45,37 @@ def _series_css(count: int) -> str:
     return _STYLE.format(light=" ".join(light), dark=" ".join(dark))
 
 
-def _node_label(instance: CordeauInstance, node: int) -> str:
+def _node_label(instance: CordeauInstance, node: int, lang: str = "en") -> str:
     n = instance.n_requests
+    ru = lang == "ru"
     if node in (0, instance.end_depot):
-        return "depot"
-    return f"pickup {node}" if node <= n else f"dropoff {node - n}"
+        return "депо" if ru else "depot"
+    if node <= n:
+        return f"подача {node}" if ru else f"pickup {node}"
+    return f"высадка {node - n}" if ru else f"dropoff {node - n}"
+
+
+# The timeline's words in English and Russian; the numbers are the same.
+_TIMELINE_TEXT = {
+    "en": {
+        "legend": "Shaded: the request's tight window · dot = pickup start, "
+        "ring = dropoff start · dashed: ride limit {limit} min",
+        "axis": "minutes since depot opening",
+        "row": "request {i}",
+        "window": "{node} window [{a}, {b}]",
+        "ride": "request {i} · vehicle {v} · ride {ride} of {limit} min",
+        "vehicle": "Vehicle {v}",
+    },
+    "ru": {
+        "legend": "Заливка — узкое окно заявки · точка — начало подачи, "
+        "кольцо — начало высадки · пунктир — лимит поездки {limit} мин",
+        "axis": "минуты от открытия депо",
+        "row": "заявка {i}",
+        "window": "{node}: окно [{a}, {b}]",
+        "ride": "заявка {i} · машина {v} · в пути {ride} из {limit} мин",
+        "vehicle": "Машина {v}",
+    },
+}
 
 
 def route_map_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str) -> str:
@@ -144,8 +170,14 @@ def route_map_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: st
     return "\n".join(out)
 
 
-def timeline_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str) -> str:
-    """One row per request: tight window, service starts, ride-time limit."""
+def timeline_svg(
+    instance: CordeauInstance, verdict: ExactVerdict, *, title: str, lang: str = "en"
+) -> str:
+    """One row per request: tight window, service starts, ride-time limit.
+
+    ``lang`` is ``"en"`` or ``"ru"``; Russian text writes decimals with a comma.
+    """
+    words = _TIMELINE_TEXT["ru" if lang == "ru" else "en"]
     n = instance.n_requests
     horizon = max(instance.nodes[instance.end_depot].latest, 1)
     route_of: dict[int, int] = {}
@@ -169,9 +201,8 @@ def timeline_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str
         f'<rect class="surface" width="{width}" height="{height}" rx="8"/>',
         f'<text class="ink" x="{left}" y="30" font-size="17" font-weight="600">'
         f"{escape(title)}</text>",
-        f'<text class="ink2" x="{left}" y="52" font-size="12.5">Shaded: the request\'s tight '
-        f"window · dot = pickup start, ring = dropoff start · dashed: "
-        f"ride limit {instance.max_ride_time} min</text>",
+        f'<text class="ink2" x="{left}" y="52" font-size="12.5">'
+        f"{words['legend'].format(limit=instance.max_ride_time)}</text>",
     ]
     bottom = top + row_h * len(rows)
     step = 60 if horizon > 120 else 10
@@ -184,14 +215,14 @@ def timeline_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str
     out.append(
         f'<line class="axis" x1="{left}" y1="{bottom}" x2="{left + plot}" y2="{bottom}"/>'
         f'<text class="muted" x="{left + plot / 2:.1f}" y="{bottom + 38}" font-size="11.5" '
-        f'text-anchor="middle">minutes since depot opening</text>'
+        f'text-anchor="middle">{words["axis"]}</text>'
     )
     for k, i in enumerate(rows):
         y = top + k * row_h + row_h / 2
         r = route_of[i]
         out.append(
             f'<text class="ink2" x="{left - 10}" y="{y + 4:.1f}" font-size="11.5" '
-            f'text-anchor="end">request {i}</text>'
+            f'text-anchor="end">{words["row"].format(i=i)}</text>'
         )
         for node in (i, i + n):
             info = instance.nodes[node]
@@ -199,18 +230,24 @@ def timeline_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str
                 out.append(
                     f'<rect class="window" x="{tx(info.earliest):.1f}" y="{y - 7:.1f}" '
                     f'width="{max(tx(info.latest) - tx(info.earliest), 2):.1f}" height="14" '
-                    f'rx="3"><title>{_node_label(instance, node)} window '
-                    f"[{info.earliest}, {info.latest}]</title></rect>"
+                    f'rx="3"><title>'
+                    + words["window"].format(
+                        node=_node_label(instance, node, lang), a=info.earliest, b=info.latest
+                    )
+                    + "</title></rect>"
                 )
         pick, drop = starts[i], starts[i + n]
         limit = pick + instance.nodes[i].service + instance.max_ride_time
         ride = drop - pick - instance.nodes[i].service
+        ride_text = f"{ride:.1f}"
+        if lang == "ru":
+            ride_text = ride_text.replace(".", ",")
+        tip = words["ride"].format(i=i, v=r + 1, ride=ride_text, limit=instance.max_ride_time)
         out.append(
             f'<line class="limit" x1="{tx(pick):.1f}" y1="{y:.1f}" x2="{tx(limit):.1f}" '
             f'y2="{y:.1f}"/>'
             f'<line class="s{r}" x1="{tx(pick):.1f}" y1="{y:.1f}" x2="{tx(drop):.1f}" '
-            f'y2="{y:.1f}" stroke-width="2"><title>request {i} · vehicle {r + 1} · ride '
-            f"{ride:.1f} of {instance.max_ride_time} min</title></line>"
+            f'y2="{y:.1f}" stroke-width="2"><title>{tip}</title></line>'
             f'<circle class="f{r}" cx="{tx(pick):.1f}" cy="{y:.1f}" r="4"/>'
             f'<circle class="s{r} surface" cx="{tx(drop):.1f}" cy="{y:.1f}" r="4" '
             f'stroke-width="2"/>'
@@ -221,7 +258,7 @@ def timeline_svg(instance: CordeauInstance, verdict: ExactVerdict, *, title: str
         out.append(
             f'<line class="s{r}" x1="{lx + r * 120}" y1="{ly}" x2="{lx + r * 120 + 22}" '
             f'y2="{ly}" stroke-width="2"/><text class="ink" x="{lx + r * 120 + 30}" '
-            f'y="{ly + 4}" font-size="12">Vehicle {r + 1}</text>'
+            f'y="{ly + 4}" font-size="12">{words["vehicle"].format(v=r + 1)}</text>'
         )
     out.append("</svg>")
     return "\n".join(out)

@@ -98,7 +98,13 @@ export function verifyRoute(inst, route, eps = 1e-6) {
   if (times === null) {
     const shortBy = -cycle.reduce((sum, e) => sum + e.weight, 0);
     const labels = [...new Set(cycle.map((e) => e.label).reverse())];
-    certificate = { shortBy, constraints: labels };
+    // The cycle in the direction of its edges, from the edge that leaves the
+    // zero clock (else from the first edge that is not a travel leg), so the
+    // running sum reads as a deadline that moves.
+    let from = cycle.findIndex((e) => e.tail === z);
+    if (from < 0) from = Math.max(0, cycle.findIndex((e) => !e.label.startsWith("TRAVEL")));
+    const edges = [...cycle.slice(from), ...cycle.slice(0, from)].map(({ label, weight }) => ({ label, weight }));
+    certificate = { shortBy, constraints: labels, edges };
     violations.push("SCHEDULE_INFEASIBLE");
   } else {
     starts = times.slice(0, seq.length);
@@ -122,17 +128,19 @@ const nodeName = (inst, node, lang) => {
 /** One human sentence per conflicting constraint, as the Python certificate does. */
 export function phrase(inst, label, lang) {
   const en = lang === "en";
+  // A decimal comma in Russian text, as in the rest of the page.
+  const n = (v) => (en ? String(v) : String(v).replace(".", ","));
   const [kind, ref] = label.split(/:(.*)/s);
   if (kind === "LATEST" || kind === "EARLIEST") {
     const node = Number(ref);
     const info = inst.nodes[node];
     const name = nodeName(inst, node, lang);
     if (kind === "LATEST") {
-      return en ? `${name} must start by ${info.latest}` : `${name} — начало не позже ${info.latest}`;
+      return en ? `${name} must start by ${n(info.latest)}` : `${name} — начало не позже ${n(info.latest)}`;
     }
     return en
-      ? `${name} cannot start before ${info.earliest}`
-      : `${name} — начало не раньше ${info.earliest}`;
+      ? `${name} cannot start before ${n(info.earliest)}`
+      : `${name} — начало не раньше ${n(info.earliest)}`;
   }
   if (kind === "TRAVEL") {
     const [a, b] = ref.split("->").map(Number);
@@ -142,12 +150,12 @@ export function phrase(inst, label, lang) {
     const dst = nodeName(inst, b, lang);
     return en
       ? `${src} → ${dst} takes ${service} + ${travel} min (service + travel)`
-      : `${src} → ${dst}: обслуживание ${service} + переезд ${travel} мин`;
+      : `${src} → ${dst}: обслуживание ${n(service)} + переезд ${n(travel)} мин`;
   }
   if (kind === "RIDE") {
     return en
       ? `request ${ref} may ride at most ${inst.maxRide} min`
-      : `заявка ${ref} в пути не дольше ${inst.maxRide} мин`;
+      : `заявка ${ref} в пути не дольше ${n(inst.maxRide)} мин`;
   }
   if (kind === "CAPACITY") {
     return en
@@ -159,7 +167,27 @@ export function phrase(inst, label, lang) {
   }
   return en
     ? `the route may last at most ${inst.maxDuration} min`
-    : `маршрут не дольше ${inst.maxDuration} мин`;
+    : `маршрут не дольше ${n(inst.maxDuration)} мин`;
+}
+
+/**
+ * One sentence for consecutive travel legs of a certificate. In the direction
+ * of the cycle they run back along the route, so the first label holds the
+ * last stop and the last label the first one.
+ */
+export function phraseLegs(inst, labels, lang) {
+  const en = lang === "en";
+  const legs = labels.map((label) => label.split(":")[1].split("->").map(Number));
+  const minutes = legs.reduce((sum, [a, b]) => sum + inst.nodes[a].service + dist(inst, a, b), 0);
+  const src = nodeName(inst, legs.at(-1)[0], lang);
+  const dst = nodeName(inst, legs[0][1], lang);
+  const k = legs.length;
+  if (en) return `${src} → … → ${dst}: ${k} legs with service, ${minutes.toFixed(2)} min in all`;
+  const tens = k % 100;
+  const word = k % 10 === 1 && tens !== 11
+    ? "переезд"
+    : k % 10 >= 2 && k % 10 <= 4 && (tens < 12 || tens > 14) ? "переезда" : "переездов";
+  return `${src} → … → ${dst}: ${k} ${word} с обслуживанием, всего ${minutes.toFixed(2).replace(".", ",")} мин`;
 }
 
 export { nodeName };

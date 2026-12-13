@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://konkovdv.github.io/SynAPS-MobiRoute/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Маршруты двух машин на эталоне Cordeau a2-16 и краткое описание движка">
+<meta property="og:image:alt" content="«Маршруты для смешанного парка»: маршруты двух машин доказанного оптимума Cordeau a2-16 и три показателя: 130 эталонов, 56 из 56 задач Solomon, ответ диспетчера 0,3 мс">
 <meta property="og:url" content="https://konkovdv.github.io/SynAPS-MobiRoute/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
@@ -36,7 +36,7 @@
 
 <nav class="nav" aria-label="Main"><div class="wrap nav-in">
   <a class="brand" href="#top" aria-label="SynAPS-MobiRoute"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2a78d6"/><path d="M7 22 14 11l5 7 6-9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>MobiRoute</span></a>
-  <div class="links">
+  <div class="links" id="nav-links">
     <a href="#solution"><span lang="ru">Решение</span><span lang="en">Solution</span></a>
     <a href="#fleet"><span lang="ru">Парк</span><span lang="en">Fleet</span></a>
     <a href="#dispatch"><span lang="ru">Диспетчеризация</span><span lang="en">Dispatch</span></a>
@@ -48,6 +48,7 @@
     <a href="#lab"><span lang="ru">Попробовать</span><span lang="en">Try it</span></a>
   </div>
   <div class="nav-act">
+    <button class="pill-btn icon menu-btn" id="menu" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Разделы"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 9h14M5 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <button class="pill-btn" id="lang" type="button" aria-label="EN: switch language to English">EN</button>
     <button class="pill-btn icon" id="theme" type="button" aria-label="Тема: светлая или тёмная"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18V3z"/><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     <a class="pill-btn solid" href="https://github.com/KonkovDV/SynAPS-MobiRoute">GitHub</a>
@@ -58,12 +59,12 @@
 <header class="hero" id="top">
   <div class="wrap hero-in">
     <div class="hero-copy">
-      <p class="eyebrow"><span>VRPTW</span><span>PDPTW</span><span>DARP</span><span lang="ru">смешанный парк</span><span lang="en">mixed fleet</span><span>Python + Rust</span></p>
-      <h1><span lang="ru">Маршруты для <em>смешанного</em> парка</span><span lang="en">Routes for a <em>mixed</em> fleet</span></h1>
-      <p class="lead"><span lang="ru">Программа решает, какая машина заберёт заказ, в каком порядке и к какому времени, и отдельно проверяет, что такой рейс можно выполнить. Если нельзя — называет, какие условия друг другу мешают и сколько минут не хватает. Модель одна для развоза, забора с доставкой и перевозки людей: свои и наёмные машины, вес, объём и паллеты, окна, перерывы водителей, несколько рейсов, пробки, заявки в течение дня. Поиск — ALNS на ядре Rust; малую задачу можно доказать в CP-SAT и MIP.</span><span lang="en">The program decides which vehicle takes an order, in what order and when, and checks apart from the search that the trip can be driven. When it cannot, the check names the conflicting rules and the minutes missing. One model covers delivery, pickup-and-delivery and passenger trips: own and hired vehicles, weight, volume and pallets, time windows, drivers' breaks, several trips, rush hours, orders during the day. The search is ALNS on a Rust kernel; a small instance can be proved with CP-SAT and MIP.</span></p>
+      <p class="eyebrow"><span lang="ru">VRPTW · PDPTW · DARP · Python&nbsp;и&nbsp;Rust</span><span lang="en">VRPTW · PDPTW · DARP · Python&nbsp;and&nbsp;Rust</span></p>
+      <h1><span lang="ru">Маршруты для&nbsp;<em>смешанного</em> парка</span><span lang="en">Routes for a&nbsp;<em>mixed</em> fleet</span></h1>
+      <p class="lead"><span lang="ru">Программа решает, какая машина заберёт заказ, в каком порядке и к какому времени. Отдельный модуль проверяет, что рейс выполним, а если нет, называет мешающие друг другу условия и сколько минут не хватает.</span><span lang="en">The program decides which vehicle takes an order, in what order and when. A separate module checks that the trip can be driven; when it cannot, it names the conflicting rules and the minutes missing.</span></p>
+      <p class="lead-more"><span lang="ru">Одна модель для развоза, забора с доставкой и перевозки людей: свои и наёмные машины, вес, объём и паллеты, окна, перерывы водителей, несколько рейсов, пробки, заявки в течение дня. Поиск — ALNS на ядре Rust; малую задачу доказывают CP-SAT и MIP.</span><span lang="en">One model covers delivery, pickup-and-delivery and passenger trips: own and hired vehicles, weight, volume and pallets, time windows, drivers' breaks, several trips, rush hours, orders during the day. The search is ALNS on a Rust kernel; CP-SAT and MIP prove a small instance.</span></p>
       <div class="cta">
-        <a class="btn primary" href="#sense"><span lang="ru">За пять минут</span><span lang="en">Five minutes</span></a>
-        <a class="btn ghost" href="#fleet"><span lang="ru">Пример со смешанным парком</span><span lang="en">A mixed-fleet example</span></a>
+        <a class="btn primary" href="#sense"><span lang="ru">Суть за пять минут</span><span lang="en">The gist in five minutes</span></a>
         <a class="btn ghost" href="#lab"><span lang="ru">Проверить маршрут в браузере</span><span lang="en">Check a route in the browser</span></a>
       </div>
     </div>
@@ -72,7 +73,7 @@
       <div class="hud" aria-hidden="true">
         <div><small><span lang="ru">время</span><span lang="en">clock</span></small><b id="hud-clock">0:00</b></div>
         <div><small><span lang="ru">обслужено</span><span lang="en">served</span></small><b id="hud-served">0 / 16</b></div>
-        <div><small><span lang="ru">стоимость</span><span lang="en">cost</span></small><b>294.25 ✓</b></div>
+        <div><small><span lang="ru">стоимость</span><span lang="en">cost</span></small><b><span lang="ru">294,25</span><span lang="en">294.25</span> ✓</b></div>
       </div>
       <button class="play" id="hero-play" type="button" aria-pressed="true" aria-label="Пауза / Pause"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="i-pause" fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/><path class="i-play" fill="currentColor" d="M7 4l13 8-13 8z"/></svg></button>
       <figcaption><span lang="ru">Эталон Cordeau a2-16: доказанный оптимум. Расписание посчитал проверяющий модуль, а не решатель.</span><span lang="en">Cordeau a2-16 benchmark: the proven optimum, timed by the verifier rather than the solver.</span></figcaption>
@@ -164,21 +165,53 @@
         <p class="tag">04 · <span lang="ru">Сертификат</span><span lang="en">Certificate</span></p>
         <h3><span lang="ru">Вместо «infeasible» — «не хватает 358,68 минуты»</span><span lang="en">Instead of "infeasible": "358.68 minutes short"</span></h3>
         <p><span lang="ru">Цикл отрицательного веса в графе ограничений называет конфликтующие условия, а его вес равен дефициту времени. Текст объяснения пишется по-русски и по-английски.</span><span lang="en">A negative cycle in the constraint graph names the conflicting conditions, and its weight equals the missing time. The explanation is written in Russian and English.</span></p>
-        <pre class="cert" tabindex="0"><span lang="ru">Маршрут 2 невыполним при любом расписании: не хватает <b>358.68 мин</b>.
+        <pre class="cert" tabindex="0"><span lang="ru">Маршрут 2 невыполним при любом расписании: не хватает <b>358,68 мин</b>.
 подача 12 — начало не позже 29; заявка 12 в пути не дольше 30 мин;
-высадка 1 — начало не раньше 402; высадка 1 → высадка 12: 3 + 15.68 мин.</span><span lang="en">Route 2 cannot be timed: short by <b>358.68 min</b>.
+высадка 1 — начало не раньше 402; высадка 1 → высадка 12: обслуживание 3 + переезд 15,68 мин.</span><span lang="en">Route 2 cannot be timed: short by <b>358.68 min</b>.
 pickup 12 must start by 29; request 12 may ride at most 30 min;
 dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.</span></pre>
       </article>
     </div>
 
-    <ol class="pipe reveal">
-      <li><small>01</small><h4><span lang="ru">Вход</span><span lang="en">Input</span></h4><p><span lang="ru">Заказы, парк, водители, матрица времени. Строгая валидация.</span><span lang="en">Orders, fleet, drivers, travel matrix. Strict validation.</span></p></li>
-      <li><small>02</small><h4><span lang="ru">Эвристики</span><span lang="en">Heuristics</span></h4><p><span lang="ru">Жадная вставка, beam, ALNS, скользящий горизонт.</span><span lang="en">Greedy insertion, beam, ALNS, rolling horizon.</span></p></li>
-      <li><small>03</small><h4><span lang="ru">Точные модели</span><span lang="en">Exact models</span></h4><p><span lang="ru">CP-SAT, MIP на SCIP / HiGHS / CBC, LP-релаксация.</span><span lang="en">CP-SAT, MIP on SCIP / HiGHS / CBC, LP relaxation.</span></p></li>
-      <li><small>04</small><h4><span lang="ru">Верификатор</span><span lang="en">Verifier</span></h4><p><span lang="ru">Независимая проверка каждого маршрута.</span><span lang="en">Independent check of every route.</span></p></li>
-      <li><small>05</small><h4><span lang="ru">Результат</span><span lang="en">Result</span></h4><p><span lang="ru">План с отпечатками входа — или сертификат отказа.</span><span lang="en">A plan with input fingerprints, or a refusal certificate.</span></p></li>
-    </ol>
+    <figure class="arch reveal" aria-labelledby="arch-cap">
+      <div class="arch-flow">
+        <div class="arch-node">
+          <p class="arch-tag">01 · <span lang="ru">Вход</span><span lang="en">Input</span></p>
+          <h4><span lang="ru">Заказы и парк</span><span lang="en">Orders and fleet</span></h4>
+          <p><span lang="ru">JSON, VRPLIB или координаты; матрица времени офлайн, из OSRM или Valhalla. Строгая проверка входа.</span><span lang="en">JSON, VRPLIB or coordinates; a travel-time matrix offline, from OSRM or Valhalla. Strict input checks.</span></p>
+        </div>
+        <i class="arch-arrow" aria-hidden="true"></i>
+        <div class="arch-node arch-search">
+          <p class="arch-tag">02 · <span lang="ru">Поиск</span><span lang="en">Search</span></p>
+          <ul>
+            <li><b><span lang="ru">Эвристики</span><span lang="en">Heuristics</span></b><span lang="ru">вставка, ALNS, ядро на Rust</span><span lang="en">insertion, ALNS, a Rust kernel</span></li>
+            <li><b><span lang="ru">Точные модели</span><span lang="en">Exact models</span></b><span>CP-SAT, MIP</span></li>
+            <li><b>OR-Tools</b><span lang="ru">базовая линия</span><span lang="en">a baseline</span></li>
+            <li><b><span lang="ru">Диспетчер</span><span lang="en">Dispatcher</span></b><span lang="ru">заявки в течение дня</span><span lang="en">orders during the day</span></li>
+          </ul>
+        </div>
+        <div class="arch-gate" aria-hidden="true"><i class="arch-arrow"></i><span lang="ru">только маршруты</span><span lang="en">routes only</span></div>
+        <div class="arch-node arch-check">
+          <p class="arch-tag">03 · <span lang="ru">Проверка</span><span lang="en">Check</span></p>
+          <h4><span lang="ru">Верификатор</span><span lang="en">Verifier</span></h4>
+          <p><span lang="ru">Заново считает загрузку, расписание и стоимость. Расписание — разностные неравенства, алгоритм <span class="nw">Беллмана–Форда</span>. Код поиска не импортирует.</span><span lang="en">Recomputes loads, the schedule and the cost. The schedule is a system of difference constraints, checked with <span class="nw">Bellman–Ford</span>. It imports no search code.</span></p>
+        </div>
+        <i class="arch-arrow" aria-hidden="true"></i>
+        <div class="arch-out">
+          <div class="arch-node ok">
+            <p class="arch-tag">✓ <span lang="ru">выполним</span><span lang="en">feasible</span></p>
+            <h4><span lang="ru">План</span><span lang="en">Plan</span></h4>
+            <p><span lang="ru">расписание, стоимость, маршрутные листы, <span class="nw">SHA-256</span> входа</span><span lang="en">schedule, cost, route sheets, the input's <span class="nw">SHA-256</span></span></p>
+          </div>
+          <div class="arch-node no">
+            <p class="arch-tag">✕ <span lang="ru">невыполним</span><span lang="en">infeasible</span></p>
+            <h4><span lang="ru">Сертификат</span><span lang="en">Certificate</span></h4>
+            <p><span lang="ru">какие условия мешают друг другу и сколько минут не хватает</span><span lang="en">which rules clash and how many minutes are missing</span></p>
+          </div>
+        </div>
+      </div>
+      <figcaption id="arch-cap"><span lang="ru">Поиск предлагает маршруты, верификатор пересчитывает их сам. Между ними передаётся только план: тип машины и порядок остановок. Времена, загрузку и стоимость, посчитанные решателем, верификатор не принимает.</span><span lang="en">Search proposes routes; the verifier recomputes them on its own. Only the plan crosses between them: the vehicle type and the order of stops. Times, loads and costs computed by a solver are not taken on trust.</span></figcaption>
+    </figure>
   </div>
 </section>
 
@@ -226,6 +259,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
           <div><small><span lang="ru">решение</span><span lang="en">decision</span></small><b id="disp-ms">—</b></div>
           <div id="disp-rest-cell" hidden><small><span lang="ru">перерывов</span><span lang="en">breaks</span></small><b id="disp-rest">0</b></div>
         </div>
+        <div class="legend disp-key"><span><i class="dot" style="--c: var(--c0)"></i><span lang="ru">тягач</span><span lang="en">tow tractor</span></span><span><i class="dot" style="--c: var(--c3)"></i><span lang="ru">бортовой с краном</span><span lang="en">flatbed + crane</span></span><span><i class="dot" style="--c: var(--c1)"></i><span lang="ru">крытый фургон</span><span lang="en">covered van</span></span></div>
         <div class="speeds" role="group" aria-label="Replay speed"><button type="button" data-speed="1" aria-pressed="true">×1</button><button type="button" data-speed="3" aria-pressed="false">×3</button></div>
         <button class="play" id="disp-play" type="button" aria-pressed="true" aria-label="Пауза / Pause"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="i-pause" fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/><path class="i-play" fill="currentColor" d="M7 4l13 8-13 8z"/></svg></button>
         <figcaption><span lang="ru">Синтетическая смена: 140 перевозок, 9 машин трёх типов. Точка появляется в момент заявки, машины едут по проверенному плану.</span><span lang="en">Synthetic shift: 140 moves, 9 vehicles of three types. A dot appears when the order is placed; vehicles drive the verified plan.</span><span id="disp-legend-rest" hidden> <span lang="ru">Жёлтое кольцо — водитель на перерыве.</span><span lang="en">A yellow ring: the driver is on a break.</span></span></figcaption>
@@ -321,7 +355,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
         <p class="tag"><span lang="ru">Чего стоит ещё одна своя машина</span><span lang="en">What one more own vehicle is worth</span></p>
         <div class="vs" id="prices-rents"></div>
         <div class="vs-key"><span><i style="background:var(--s1)"></i><span lang="ru">LP-рента</span><span lang="en">LP rent</span></span><span><i style="background:var(--muted)"></i><span lang="ru">день пересчитан с ещё одной машиной</span><span lang="en">the day solved again with one more</span></span></div>
-        <p class="fine"><span lang="ru">Рента — предельная оценка релаксации: ставка за долю машины при тех маршрутах, что уже в пуле. Пересчёт — целая машина и новый поиск. Рента называет дефицитные типы, пересчёт — сумму; расхождение между ними — цена целочисленности.</span><span lang="en">The rent is a marginal value of the relaxation: a rate per fraction of a vehicle on the routes already in the pool. Solving again is a whole vehicle and a new search. The rent names the scarce types, solving again gives the amount; the difference between them is the price of integrality.</span></p>
+        <p class="fine"><span lang="ru">Рента — оценка релаксации сверху: не меньше, чем экономит доля ещё одной машины при тех маршрутах, что уже в пуле. Пересчёт — целая машина и новый поиск. Рента называет дефицитные типы, пересчёт — сумму; расхождение между ними — цена целочисленности.</span><span lang="en">The rent bounds the relaxation from above: at least what a fraction of one more vehicle saves on the routes already in the pool. Solving again is a whole vehicle and a new search. The rent names the scarce types, solving again gives the amount; the difference between them is the price of integrality.</span></p>
       </div>
     </div>
     <p class="fine reveal"><span lang="ru">Повторить: <code>mobiroute vrp-solve --geo examples/chelny-day.geo.json --prices</code> — рядом с планом появятся <code>prices.md</code> и <code>prices.json</code>. Это цены ограниченной мастер-задачи: точные для пула маршрутов, оценка для задачи в целом.</span><span lang="en">Reproduce: <code>mobiroute vrp-solve --geo examples/chelny-day.geo.json --prices</code> writes <code>prices.md</code> and <code>prices.json</code> next to the plan. These are prices of a restricted master problem: exact for the route pool, an estimate for the whole problem.</span></p>
@@ -332,7 +366,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
   <div class="wrap">
     <p class="kicker reveal"><span lang="ru">Эталоны</span><span lang="en">Benchmarks</span></p>
     <h2 class="reveal"><span lang="ru">130 открытых эталонов</span><span lang="en">130 public instances</span></h2>
-    <p class="sub reveal"><span lang="ru">Solomon (VRPTW), Li &amp; Lim и Sartori–Buriol (PDPTW на реальных дорожных временах OSRM), Cordeau (DARP). Клетка — один инстанс: цвет показывает разрыв к лучшему известному решению при том же числе машин. Наведите или нажмите.</span><span lang="en">Solomon (VRPTW), Li &amp; Lim and Sartori–Buriol (PDPTW on real OSRM road times), Cordeau (DARP). One cell, one instance: colour is the gap to the best known solution at the same vehicle count. Hover or tap.</span></p>
+    <p class="sub reveal"><span lang="ru">Solomon (VRPTW), Li &amp; Lim и Sartori–Buriol (PDPTW на реальных дорожных временах OSRM), Cordeau (DARP). Клетка — одна задача: цвет показывает разрыв к лучшему известному решению при том же числе машин. Наведите или нажмите.</span><span lang="en">Solomon (VRPTW), Li &amp; Lim and Sartori–Buriol (PDPTW on real OSRM road times), Cordeau (DARP). One cell, one instance: colour is the gap to the best known solution at the same vehicle count. Hover or tap.</span></p>
     <div class="card heat reveal" id="heat"></div>
     <div class="grid3">
       <article class="card reveal">
@@ -395,7 +429,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
   <div class="wrap">
     <p class="kicker reveal"><span lang="ru">Точные модели</span><span lang="en">Exact models</span></p>
     <h2 class="reveal"><span lang="ru">Все решатели на эталоне a2-16</span><span lang="en">Every solver on a2-16</span></h2>
-    <p class="sub reveal"><span lang="ru">Эталон Cordeau (2006) a2-16 с доказанным оптимумом 294.25. Каждый ответ пересчитан независимым проверяющим модулем.</span><span lang="en">Cordeau (2006) a2-16 with a proven optimum of 294.25. Every answer is recomputed by the independent verifier.</span></p>
+    <p class="sub reveal"><span lang="ru">Эталон Cordeau (2006) a2-16 с доказанным оптимумом 294,25. Каждый ответ пересчитан независимым проверяющим модулем.</span><span lang="en">Cordeau (2006) a2-16 with a proven optimum of 294.25. Every answer is recomputed by the independent verifier.</span></p>
     <div class="grid2">
       <article class="card reveal">
         <div class="card-head"><h3><span lang="ru">Гонка до доказанного оптимума</span><span lang="en">Race to a proven optimum</span></h3><button class="pill-btn" id="race-run" type="button"><span lang="ru">Повторить</span><span lang="en">Replay</span></button></div>
@@ -407,11 +441,11 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
       </article>
     </div>
     <article class="insight reveal">
-      <div class="pair"><div><p class="mega small">85.27</p><p class="fine"><span lang="ru">нижняя граница LP-релаксации</span><span lang="en">LP relaxation lower bound</span></p></div>
-      <div><p class="mega small">294.25</p><p class="fine"><span lang="ru">оптимум</span><span lang="en">optimum</span></p></div></div>
+      <div class="pair"><div><p class="mega small"><span lang="ru">85,27</span><span lang="en">85.27</span></p><p class="fine"><span lang="ru">нижняя граница LP-релаксации</span><span lang="en">LP relaxation lower bound</span></p></div>
+      <div><p class="mega small"><span lang="ru">294,25</span><span lang="en">294.25</span></p><p class="fine"><span lang="ru">оптимум</span><span lang="en">optimum</span></p></div></div>
       <p><span lang="ru"><b>Почему CP-SAT здесь в десятки раз быстрее SCIP.</b> Ограничения big-M дают слабую LP-релаксацию: разрыв 71%. Пропагация времени по дугам в CP-SAT отсекает узкие окна сразу. Вывод для выбора решателя: на плотных окнах — CP; MIP выигрывает, когда добавлены отсечения и важна нижняя граница.</span><span lang="en"><b>Why CP-SAT is dozens of times faster than SCIP here.</b> Big-M constraints give a weak LP relaxation: a 71% gap. Arc-wise time propagation in CP-SAT prunes tight windows at once. The solver-choice lesson: CP for tight windows; MIP wins once cuts are added and the lower bound matters.</span></p>
     </article>
-    <figure class="fig reveal"><img src="assets/a2-16-timeline.svg" width="852" height="498" loading="lazy" alt="Timeline: for each of 16 requests, its time window, pickup and dropoff starts and the 30-minute ride limit"><figcaption><span lang="ru">Когда обслуживается каждый заказ: серое — узкое окно, линия — поездка, пунктир — лимит 30 минут.</span><span lang="en">When each order is served: grey is the tight window, the line is the ride, dashes mark the 30-minute limit.</span></figcaption></figure>
+    <figure class="fig reveal"><img lang="ru" src="assets/a2-16-timeline.ru.svg" width="852" height="498" loading="lazy" alt="Расписание: для каждой из 16 заявок — её окно, начало подачи и высадки и лимит поездки 30 минут"><img lang="en" src="assets/a2-16-timeline.svg" width="852" height="498" loading="lazy" alt="Timeline: for each of 16 requests, its time window, pickup and dropoff starts and the 30-minute ride limit"><figcaption><span lang="ru">Когда обслуживается каждый заказ: серое — узкое окно, линия — поездка, пунктир — лимит 30 минут.</span><span lang="en">When each order is served: grey is the tight window, the line is the ride, dashes mark the 30-minute limit.</span></figcaption></figure>
   </div>
 </section>
 
@@ -459,7 +493,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
         <tr><th scope="row"><span lang="ru">Перепланирование в течение дня</span><span lang="en">Same-day re-planning</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">срочный заказ, отмена, неявка, пробка, поломка; сравнение планов</span><span lang="en">urgent order, cancellation, no-show, traffic, breakdown; plan diff</span></td></tr>
         <tr><th scope="row"><span lang="ru">Вектор ёмкости: кг, м³, паллеты</span><span lang="en">Capacity vector: kg, m³, pallets</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">любая размерность, в эвристиках, ядре Rust, точной модели и верификаторе</span><span lang="en">any dimension, in the heuristics, the Rust kernel, the exact model and the verifier</span></td></tr>
         <tr><th scope="row"><span lang="ru">Стоимость по типам ТС</span><span lang="en">Cost by vehicle type</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">плата за выход + руб/км + руб/ч; разные профили скорости</span><span lang="en">fixed fee + per km + per hour; separate speed profiles</span></td></tr>
-        <tr><th scope="row"><span lang="ru">Эталоны Solomon, Li &amp; Lim, Sartori–Buriol, Cordeau</span><span lang="en">Solomon, Li &amp; Lim, Sartori–Buriol, Cordeau</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">130 инстансов с SHA-256, разрыв к лучшим известным решениям</span><span lang="en">130 instances pinned by SHA-256, gaps to best known solutions</span></td></tr>
+        <tr><th scope="row"><span lang="ru">Эталоны Solomon, Li &amp; Lim, Sartori–Buriol, Cordeau</span><span lang="en">Solomon, Li &amp; Lim, Sartori–Buriol, Cordeau</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">130 задач с SHA-256, разрыв к лучшим известным решениям</span><span lang="en">130 instances pinned by SHA-256, gaps to best known solutions</span></td></tr>
         <tr><th scope="row"><span lang="ru">Сравнение с OR-Tools Routing</span><span lang="en">Head-to-head with OR-Tools Routing</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">та же модель, равное время, тот же верификатор</span><span lang="en">same model, equal time, same verifier</span></td></tr>
         <tr><th scope="row"><span lang="ru">Сравнение с PyVRP, VROOM, jsprit</span><span lang="en">Head-to-head with PyVRP, VROOM, jsprit</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">Solomon и задачи в 1000 клиентов, равное время, один поток, тот же верификатор</span><span lang="en">Solomon and 1000-customer instances, equal time, one thread, same verifier</span></td></tr>
         <tr><th scope="row"><span lang="ru">Цены заказов и рента машин</span><span lang="en">Order prices and vehicle rents</span></th><td><span class="pill ok"><span lang="ru">есть</span><span lang="en">done</span></span></td><td><span lang="ru">двойственная задача LP по пулу маршрутов; из вырожденного множества решений — ближайшее к экономии при отказе</span><span lang="en">the dual of the LP over the route pool; among degenerate optima, the one closest to the removal savings</span></td></tr>
@@ -496,7 +530,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
     <p class="kicker reveal"><span lang="ru">Воспроизводимость</span><span lang="en">Reproducibility</span></p>
     <h2 class="reveal"><span lang="ru">Как проверить цифры</span><span lang="en">How to check the numbers</span></h2>
     <div class="grid3 eng">
-      <article class="card reveal"><h3><span lang="ru">735 тестов</span><span lang="en">735 tests</span></h3><p><span lang="ru">Верификатор, сверка Rust с эталоном на Python, 17 свойств Hypothesis, планы с подделанными часами, перегрузом и спрятанным ожиданием, NaN во входе, испорченные входные файлы и произвольные планы из чужой системы. Покрытие 92%; 12 из 12 намеренно внесённых ошибок тесты ловят.</span><span lang="en">The verifier, Rust against its Python reference, 17 Hypothesis properties, plans with forged clocks, overloads and hidden waiting, NaN in the input, broken input files and arbitrary plans from another system. 92% coverage; the tests catch 12 of 12 deliberately planted bugs.</span></p></article>
+      <article class="card reveal"><h3><span lang="ru">814 тестов</span><span lang="en">814 tests</span></h3><p><span lang="ru">Верификатор, сверка Rust с эталоном на Python, 17 свойств Hypothesis, планы с подделанными часами, перегрузом и спрятанным ожиданием, NaN во входе, испорченные входные файлы и произвольные планы из чужой системы. Покрытие 93%; 12 из 12 намеренно внесённых ошибок тесты ловят.</span><span lang="en">The verifier, Rust against its Python reference, 17 Hypothesis properties, plans with forged clocks, overloads and hidden waiting, NaN in the input, broken input files and arbitrary plans from another system. 93% coverage; the tests catch 12 of 12 deliberately planted bugs.</span></p></article>
       <article class="card reveal"><h3>mypy --strict · ruff · clippy · CodeQL</h3><p><span lang="ru">Строгая типизация Python, предупреждения Rust считаются ошибками. На каждый запрос на слияние — CodeQL, аудит зависимостей, поиск секретов по всей истории и запрет копилефт-лицензий; действия CI закреплены по SHA.</span><span lang="en">Strict Python typing, Rust warnings are errors. Every pull request gets CodeQL, a dependency audit, a secret scan of the whole history and a ban on copyleft licences; CI actions are pinned by SHA.</span></p></article>
       <article class="card reveal"><h3>SHA-256</h3><p><span lang="ru">Сравнение с литературой публикуется только для побайтно того же файла эталона и только после проверки плана.</span><span lang="en">A literature comparison is published only for the byte-identical instance and only after the plan is verified.</span></p></article>
     </div>
@@ -506,7 +540,7 @@ dropoff 1 cannot start before 402; dropoff 1 → dropoff 12 takes 3 + 15.68 min.
         <ul class="limits">
           <li><span lang="ru">Данные — открытые эталоны и синтетические дни. Данных перевозчика и пилота не было, поэтому никаких обещаний экономии.</span><span lang="en">Data: public benchmarks and synthetic days. There has been no carrier's data and no pilot, so no savings claims.</span></li>
           <li><span lang="ru">Перерыв — один за смену; пробки — один профиль скорости на всю сеть. Живой диспетчер считает уже пройденное время за рулём и при вставке, и внутри переоптимизации: поиск не предлагает порядок, законный только для свежего водителя. OR-Tools такого дня не считает. Пробки и рейсы диспетчер пока не учитывает.</span><span lang="en">One rest per shift; traffic is one speed profile for the whole network. The live dispatcher counts the driving already done both when it inserts an order and inside re-optimisation: the search does not propose an order of stops that only a fresh driver could drive. OR-Tools does not run that day. Traffic and several trips are not in the dispatcher yet.</span></li>
-          <li><span lang="ru">Эвристики не доказывают оптимум; разрыв к лучшим решениям опубликован по каждому инстансу. На 14 заказах с отказами ALNS приходит к лучшему плану в 17 задачах из 20 (худший разрыв 0,9%); на таких малых задачах CP-SAT с тёплым стартом закрывает разрыв.</span><span lang="en">Heuristics prove no optimum; the gap to the best known solution is published per instance. At 14 orders with refusals ALNS reaches the best plan on 17 of 20 instances (worst gap 0.9%); at that size CP-SAT with a warm start closes the gap.</span></li>
+          <li><span lang="ru">Эвристики не доказывают оптимум; разрыв к лучшим решениям опубликован по каждой задаче. На 14 заказах с отказами ALNS приходит к лучшему плану в 17 задачах из 20 (худший разрыв 0,9%); на таких малых задачах CP-SAT с тёплым стартом закрывает разрыв.</span><span lang="en">Heuristics prove no optimum; the gap to the best known solution is published per instance. At 14 orders with refusals ALNS reaches the best plan on 17 of 20 instances (worst gap 0.9%); at that size CP-SAT with a warm start closes the gap.</span></li>
           <li><span lang="ru">Замеры скорости — на одной машине, это не SLA.</span><span lang="en">Speed numbers come from one machine and are not an SLA.</span></li>
         </ul>
       </div>
@@ -527,7 +561,7 @@ mobiroute vrp-dispatch --day plant --rests --out-dir out-rests</code></pre></div
 <footer class="foot"><div class="wrap">
   <p>SynAPS-MobiRoute · MIT · <a href="https://github.com/KonkovDV">Dmitrij Konkov</a></p>
   <p><span lang="ru">Источники чисел: </span><span lang="en">Sources: </span><a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/reading.md"><span lang="ru">за пять минут</span><span lang="en">five minutes</span></a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/benchmarks/vrp-public-benchmarks.md"><span lang="ru">эталоны</span><span lang="en">benchmarks</span></a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/benchmarks/exact-vs-alns.md">CP-SAT vs ALNS</a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/benchmarks/ortools-vs-alns.md">OR-Tools vs ALNS</a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/benchmarks/realtime-dispatch.md"><span lang="ru">диспетчеризация</span><span lang="en">dispatch</span></a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/industrial-transport.md"><span lang="ru">заводская смена</span><span lang="en">plant shift</span></a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/benchmarks/solver-lab-a2-16.md">solver lab</a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/docs/native-acceleration.md"><span lang="ru">скорость</span><span lang="en">speed</span></a> · <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/CHANGELOG.md">changelog</a></p>
-  <p class="legal"><span lang="ru">Независимый проект по открытым источникам; не связан с упомянутыми компаниями и проектами. Нормы права описаны как ограничения модели, это не юридическая консультация. Эталонные задачи принадлежат их авторам, условия — в <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/benchmark/instances/NOTICE.md">NOTICE</a>. Сайт не ставит cookies и не подключает счётчики и сторонние сервисы; язык и тема хранятся только в вашем браузере. Хостинг — GitHub Pages.</span><span lang="en">An independent project built from public sources, not affiliated with the companies and projects it mentions. Legal rules are described as model constraints, not legal advice. Benchmark instances belong to their authors, terms in the <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/benchmark/instances/NOTICE.md">NOTICE</a>. The site sets no cookies and loads no analytics or third-party services; language and theme stay in your browser. Hosted on GitHub Pages.</span></p>
+  <p class="legal"><span lang="ru">Независимый проект по открытым источникам; не связан с упомянутыми компаниями и проектами. Нормы права описаны как ограничения модели, это не юридическая консультация. Эталонные задачи принадлежат их авторам, условия — в <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/benchmark/instances/NOTICE.md">NOTICE</a>. Сайт не ставит cookies и не подключает счётчики и сторонние сервисы; язык и тема хранятся только в вашем браузере. Хостинг — GitHub Pages. Стекло меню — по параметрам материала <a href="https://github.com/bilalgursen/liquid-glass">liquid-glass</a> (MIT, © 2026 Bilal Abdullah Gürşen).</span><span lang="en">An independent project built from public sources, not affiliated with the companies and projects it mentions. Legal rules are described as model constraints, not legal advice. Benchmark instances belong to their authors, terms in the <a href="https://github.com/KonkovDV/SynAPS-MobiRoute/blob/main/benchmark/instances/NOTICE.md">NOTICE</a>. The site sets no cookies and loads no analytics or third-party services; language and theme stay in your browser. Hosted on GitHub Pages. The menu glass follows the material values of <a href="https://github.com/bilalgursen/liquid-glass">liquid-glass</a> (MIT, © 2026 Bilal Abdullah Gürşen).</span></p>
 </div></footer>
 
 <noscript><style>.reveal{opacity:1!important;transform:none!important}</style></noscript>
