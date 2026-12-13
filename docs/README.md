@@ -50,15 +50,15 @@
 
 ## Математику
 
-- [Математическая постановка](mathematical-formulation.md) — модель,
+- [Математическая постановка](mathematical-formulation.ru.md) — модель,
   вставка за O(1), разностные ограничения и сертификат отрицательного цикла,
   перерывы водителя, несколько рейсов, скорость по часам суток, леммы с
-  доказательствами (на английском).
+  доказательствами. [English](mathematical-formulation.md)
 
 ## In English
 
-The engineering documents are written in English, and all but the
-mathematical formulation are translated into Russian:
+The engineering documents are written in English and translated into
+Russian:
 [mathematical formulation](mathematical-formulation.md),
 [architecture](architecture.md), [Rust kernels](native-acceleration.md),
 [DARP kernel](darp-kernel.md), [benchmark protocol](benchmark-protocol.md),

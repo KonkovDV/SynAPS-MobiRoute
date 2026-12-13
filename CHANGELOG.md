@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- Russian versions of the engineering documents: the mathematical
+  formulation, architecture, limitations, the Rust kernels, the DARP kernel,
+  the benchmark protocol, CONTRIBUTING and SECURITY. Headings keep the
+  English anchors, so a link works in both languages; `docs/README.md` lists
+  the documents by reader.
+- Tests that every relative link and anchor in the Markdown files resolves
+  and that each version number has one value wherever it is written.
+- Site: a 404 page, a sitemap and hreflang links; the canonical address and
+  the description follow the chosen language.
 - `mobiroute vrp-verify --instance day.json --plan plan.json` checks a plan
   from this engine or from any other system and names the rules it breaks,
   in Russian or English (`--lang`); `--out-dir` also writes `verdict.json`.
@@ -117,6 +126,8 @@
   away uncommitted edits.
 
 ### Changed
+- Formulas are written in the forms GitHub renders: `` $`…`$ `` inline, and
+  display formulas in blocks fenced as ```` ```math ````.
 - Docs: the rest rule in the formulation says that the model allows one rest
   per route while the regulations allow more, so a legal route that needs two
   rests is rejected here; the shift-cap lemma starts at the later of the
