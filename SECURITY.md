@@ -19,7 +19,7 @@ Please do not open a public issue for a vulnerability.
 
 The repository contains public benchmark instances and synthetic data only.
 Do not commit, attach or paste real addresses, phone numbers, personal or
-medical data, or GPS tracks — in code, issues or pull requests.
+medical data or GPS tracks in code, issues or pull requests.
 
 ## Network
 

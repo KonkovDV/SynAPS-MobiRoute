@@ -68,18 +68,24 @@ flowchart LR
 
 ## Design decisions
 
-**One verifier, no trust in solvers.** Heuristics, CP-SAT, the MIP and
+### One verifier, no trust in solvers
+
+Heuristics, CP-SAT, the MIP and
 OR-Tools only *propose* plans. `vrp.verify` rebuilds loads from demands,
 timing from the difference-constraint graph and cost from the matrices. A
 solver's own objective is reported, never used.
 
-**Reference implementation plus kernel.** The repair step is written twice:
+### Reference implementation plus kernel
+
+The repair step is written twice:
 readable Python and a Rust port that keeps every floating-point expression in
 the same order, the same tie-breaking and the same SplitMix64 noise stream.
 Tests require identical plans, down to whole ALNS trajectories, so the fast
 path cannot drift from the specification.
 
-**Heuristic first, proof second, both reproducible.** For small instances
+### Heuristic first, proof second, both reproducible
+
+For small instances
 `vrp-solve --solver exact` gives CP-SAT the ALNS plan as a hint and adds a
 cold run when the warm one proves nothing; the cheapest verified plan wins.
 Both runs stop on CP-SAT's deterministic time with one interleaved search,
@@ -87,47 +93,63 @@ so a result repeats on another machine, which a wall-clock limit cannot
 promise. The pattern comes from the SynAPS scheduling core (its ADR on
 strict determinism).
 
-**Constant-time tests, exact checks when needed.** Windows, capacity vector,
+### Constant-time tests, exact checks when needed
+
+Windows, capacity vector,
 skills and the shift cap are decided by slack arithmetic; ride limits (which
 couple two stops) go to Bellman-Ford for the cheapest candidates only.
 
-**Live state as a static instance.** Dispatch freezes what is already
+### Live state as a static instance
+
+Dispatch freezes what is already
 driven, and re-optimises the rest by writing it as an ordinary instance: a
 vehicle's position becomes its depot, orders on board become depot deliveries
 locked to it by a private skill. Every solver in the package then works on
 live state without special cases.
 
-**Rules are data; a solver says what it does not model.** Rests, reload stops
+### Rules are data; a solver says what it does not model
+
+Rests, reload stops
 and speed profiles live in the instance. The heuristics, the Rust kernel and
 the verifier implement them; the OR-Tools baseline and the exact model refuse
 such instances with an error code instead of silently ignoring a rule. The
 dispatcher plans rests (insertion policy) and refuses reload stops and speed
 profiles the same way.
 
-**Input at the edge, one model inside.** Coordinates, road matrices and
+### Input at the edge, one model inside
+
+Coordinates, road matrices and
 place names are resolved once by `vrp.geo` into an ordinary `Instance` plus a
 list of places; no solver knows about latitude or OSRM. A road-matrix source
 is a function `points, profile -> (minutes, kilometres)`, so another routing
 engine is one function, and tests replace the HTTP call with a fake.
 
-**Outputs read the verified plan, not the solver.** Route sheets take their
+### Outputs read the verified plan, not the solver
+
+Route sheets take their
 times from the constraint system the verifier checks (`compact_schedule`:
 the latest departure that still returns earliest, a shortest schedule by
 Lemma 4 of the formulation) and their costs from the cost model, so the sheets
 of a plan add up to its verdict.
 
-**Small instances reproduce, large ones scale.** Below 400 requests every
+### Small instances reproduce, large ones scale
+
+Below 400 requests every
 operator runs its full scan, so each published table reproduces bit for bit;
 from 400 requests the search switches to granular mode (removal gains from
 the arcs around a stop, local search seeded by the routes that changed).
 The objective memoizes route costs either way; the Rust kernel keeps the
 same arithmetic as the Python reference in both modes.
 
-**Deterministic runs.** Seeds everywhere, SHA-256 of instance bytes in every
+### Deterministic runs
+
+Seeds everywhere, SHA-256 of instance bytes in every
 benchmark row, one thread unless stated, CP-SAT with one worker on the
 literature instances.
 
-**Errors are codes.** Every input problem raises a `ValueError` whose message
+### Errors are codes
+
+Every input problem raises a `ValueError` whose message
 starts with a stable code (`GEO_UNKNOWN_DEPOT:van`, `VRP_CAPACITY_INVALID:van`,
 `SHEETS_NEED_A_FEASIBLE_PLAN`); the CLI prints it in one line to stderr and
 exits with status 2. Whole numbers in a file are never rounded: `2.7`, `true`
@@ -136,7 +158,9 @@ every mandatory order, 2 for refused input or a plan that breaks a rule, and
 3 for a verified plan that leaves mandatory orders without a vehicle (it
 lists them). A missing Rust build is one line with the command that makes it.
 
-**Hostile input is ordinary input.** JSON readers accept `NaN` and
+### Hostile input is ordinary input
+
+JSON readers accept `NaN` and
 `Infinity`, and `NaN` passes every check written as `value < 0`, so the
 model checks what each number may be: amounts finite and not negative, clock
 times finite, `+inf` only for "no limit". The verifier takes plans from

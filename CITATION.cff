@@ -11,17 +11,19 @@ authors:
 repository-code: https://github.com/KonkovDV/SynAPS-MobiRoute
 url: https://github.com/KonkovDV/SynAPS-MobiRoute
 abstract: >-
-  Vehicle routing engine for heterogeneous fleets: VRPTW, PDPTW and DARP with
-  capacity vectors, skills, shift caps, own/hired units, driver rest rules,
-  multi-trip days and time-dependent travel. Adaptive large neighbourhood
-  search with guided ejection, a merge operator, VRPTW local search and set
-  partitioning over the route pool, on a Rust kernel that reproduces its
-  Python reference exactly; an exact CP-SAT model, the compact two-index MIP,
-  an OR-Tools Routing baseline, a live dispatch simulator and an independent
-  Bellman-Ford verifier with why-not certificates. Input in coordinates with
-  offline or OSRM road matrices; route sheets with a shortest driver
-  schedule. Evaluated on the Solomon, Li & Lim, Sartori-Buriol and Cordeau
-  benchmarks.
+  A vehicle routing engine for mixed fleets. It plans VRPTW, PDPTW and DARP
+  days with capacity vectors, skills, shift caps, own and hired vehicles,
+  driver rest rules, several trips per vehicle and travel times that depend on
+  the hour. The search is adaptive large neighbourhood search with guided
+  ejection, a merge operator, VRPTW local search and set partitioning over the
+  route pool; its Rust kernel reproduces the Python reference exactly. It also
+  has an exact CP-SAT model, the compact two-index MIP, an OR-Tools Routing
+  baseline and a live dispatch simulator. An independent Bellman-Ford verifier
+  checks every plan and, when a route cannot be scheduled, names the
+  conflicting constraints and the missing minutes. Input can be given in
+  coordinates with offline, OSRM or Valhalla road matrices, and route sheets
+  carry the shortest driver schedule. The engine is evaluated on the Solomon,
+  Li & Lim, Sartori-Buriol and Cordeau benchmarks.
 keywords:
   - vehicle routing
   - pickup and delivery

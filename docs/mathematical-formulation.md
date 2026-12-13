@@ -69,7 +69,9 @@ position $j \ge i$ forward and pushes the pickup's delay only through
 $v_{i+1..j}$, checking their own $l$; load uses the running maximum of the
 loads on $v_{i..j}$. A route of $m$ stops costs $O(m^2)$ tests of $O(1)$.
 
-**Shortest feasible duration.** With windows and travel only, leaving the
+### Shortest feasible duration
+
+With windows and travel only, leaving the
 depot at $t$ gives the earliest arrival at the end
 $\max(t + G_0,\ A)$, where $G_k$ is the pure driving and service time from
 stop $k$ to the end and $A = \max_{k\ge1}(e_k + G_k)$. The latest departure is
@@ -79,10 +81,9 @@ $$
 \text{duration}_{\min} = \max\big(G_0,\ A - \min_k(l_k - H_k)\big).
 $$
 
-Leaving at $t$ reaches the end at $\max(t + G_0,\ A)$, so the duration is
-$\max(G_0,\ A - t)$, which falls as $t$ grows. On a feasible route the latest
-feasible departure is $t^\star = \min_k(l_k - H_k)$, and the minimum is the
-value at $t^\star$. Depot windows are tightened to the shift, as in section 4.
+The duration $\max(G_0,\ A - t)$ falls as $t$ grows, so on a feasible route
+the minimum is reached at the latest feasible departure
+$t^\star = \min_k(l_k - H_k)$. Depot windows are tightened to the shift, as in section 4.
 The identity uses only windows and constant travel times.
 A ride limit, a rest or a speed that depends on the hour adds a constraint
 this argument does not see; those routes are timed by section 4.
@@ -92,7 +93,9 @@ After an insertion, $G$ and $H$ shift by known constants on three segments
 prefix and suffix extrema of $e_k + G_k$ and $l_k - H_k$ give the new duration
 in $O(1)$ per candidate (`insertion._min_duration_ok`).
 
-**Ride limits** couple two stops, so local slack does not decide them.
+### Ride limits and the exact check
+
+Ride limits couple two stops, so local slack does not decide them.
 Candidates that pass the fast tests are sorted by cost and the cheapest are
 timed exactly (section 4).
 
@@ -190,6 +193,7 @@ keep the model sound and well scaled:
   distinct copies afterwards. (A row per stop would make the incumbent
   infeasible as soon as the pool keeps another copy number for one of its
   routes.)
+
 [benchmarks/setpart-solvers.md](benchmarks/setpart-solvers.md) compares
 CP-SAT with SCIP, HiGHS and CBC on the same pools.
 
@@ -249,11 +253,11 @@ The module puts these columns into the pool (and the plan's routes on every
 other type that can run them, so that a scarce type shows its rent in a thin
 pool). Two caveats are part of the result, not footnotes:
 
-* **Degeneracy.** Set-partitioning LPs have many optimal duals, and a simplex
+* The duals are degenerate. Set-partitioning LPs have many optimal duals, and a simplex
   vertex typically charges a whole route to one of its orders. Among all
   optimal duals the one with the smallest $\sum_r |u_r - (c_\rho -
   c_{\rho \setminus r})|$ is returned: a second LP over the optimal face.
-* **Restricted master.** $P$ is what the search happened to visit. The prices
+* The master is restricted. $P$ is what the search happened to visit. The prices
   are exact for $P$ and an estimate for the full problem: a route outside $P$
   with $\sum_{r \in \rho} u_r + v_k > c_\rho$ would change them, and finding
   it is the pricing subproblem of column generation, an elementary shortest
@@ -352,7 +356,7 @@ The verifier implements the lemma separately and returns, for an infeasible
 route, the certificate of the gap that misses by the fewest minutes (labels
 `TRAVEL+REST`) or a `DRIVING` certificate with the excess minutes.
 
-**Split break.** Art. 7 of the EU regulation and point 11 of Order No. 160 let the break
+A split break is allowed too. Art. 7 of the EU regulation and point 11 of Order No. 160 let the break
 be taken as $b_1 \ge 15$ and then $b_2 \ge 30$ minutes; only the second part
 resets the driving counter.
 
@@ -586,11 +590,11 @@ travel function and the shortest duration under traffic.
 Soft windows hide how late a plan is. The repository keeps windows hard and
 prices a delay explicitly (`vrp/lateness.py`):
 
-* **minimal maximum lateness**: the least $\delta$ such that replacing every
+* The minimal maximum lateness is the least $\delta$ such that replacing every
   $l_k$ by $l_k + \delta$ removes all negative cycles; bisection on
   Bellman-Ford. For a single conflicting window it equals the certificate's
   deficit.
-* **minimal total lateness**:
+* The minimal total lateness is
   $\min \sum_k w_k \lambda_k$ subject to $B_k \le l_k + \lambda_k$,
   $\lambda_k \ge 0$ and the other constraints of section 4, solved by GLOP.
   The constraint matrix is a network matrix, so the dual is a min-cost flow.
