@@ -401,8 +401,8 @@ truck 2,160. Details are in the
   Rust), `pip-audit`, `cargo audit` and a gitleaks scan of the whole history,
   and a test reads the licences of the whole dependency tree and rejects GPL
   and AGPL.
-  Third-party GitHub Actions are pinned by SHA, Dependabot proposes updates
-  weekly, and OpenSSF Scorecard rates the supply chain.
+  Third-party GitHub Actions are pinned by SHA, and OpenSSF Scorecard rates
+  the supply chain.
 - The Rust kernel follows the Python reference operation by operation. Tests
   require identical plans, down to whole ALNS trajectories, so the fast path
   cannot drift from the slow one.
