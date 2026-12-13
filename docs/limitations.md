@@ -53,10 +53,15 @@ system, the operator's router) and how to read its numbers. A short reading for 
   required details by Order No. 390 of 28.09.2022). Vehicle and driver data,
   odometer readings and the medical and technical pre-trip checks stay in
   the accounting system.
-* With `time_cost = "operating"` the hourly rate is charged on driving and
-  on service at stops, reload stops included. Loading at the start depot
-  counts in the shift and in the shift cap but is not charged; with
-  `time_cost = "duty"` the whole shift is.
+* By default (`time_cost = "operating"`) the hourly rate is charged on
+  driving and on service at stops, reload stops included, but not on
+  waiting. Loading at the start depot counts in the shift and in the shift
+  cap but is not charged. `time_cost = "duty"` charges the whole shift
+  instead (the shortest feasible duration, waiting included) in the
+  objective, the choice of vehicle types, set partitioning and route
+  sheets. The regret repair, in Python and in Rust, still ranks insertions
+  by the fast operating-time delta, so a plan's waiting is cut by
+  acceptance and the other operators rather than at insertion.
 * Multi-trip days need reload stops created up front
   (`model.add_reload_stops`); a stop is a copy of the depot, and reloading
   takes a fixed time whatever the load.
@@ -65,13 +70,6 @@ system, the operator's router) and how to read its numbers. A short reading for 
   completely (it may reject a feasible route), and time costs are charged on
   free-flow minutes. It runs in the Rust kernel too, with the same plans. It
   is not combined with ride limits or rest rules.
-* By default cost per time is charged on driving and service, not on
-  waiting. `time_cost = "duty"` charges the whole shift instead (the
-  shortest feasible duration, waiting included) in the objective, the
-  choice of vehicle types, set partitioning and route sheets; the regret
-  repair, in Python and in Rust, still ranks insertions by the fast
-  operating-time delta, so a plan's waiting is cut by acceptance and the
-  other operators rather than at insertion.
 * The loading order on a sheet is the reverse of the drops per trip; it does
   not check stowage, axle loads or load securing.
 * Route sheets: the schedule is the shortest one that returns earliest (no
