@@ -426,6 +426,7 @@ def solve_exact_mode(
     time_limit: float = 60.0,
     iterations: int | None = None,
     seed: int = 1,
+    start_time_limit: float | None = None,
 ) -> ExactMode:
     """The exact mode of ``vrp-solve``, ``vrp-compare`` and the HTTP service.
 
@@ -437,6 +438,11 @@ def solve_exact_mode(
     runs are deterministic: the same input gives the same plan on any machine.
     The plan with the lowest search objective among the verified ones is kept.
 
+    ``start_time_limit`` also stops the ALNS start at that many seconds, a
+    safety for a service that takes ``iterations`` from its clients. A start
+    that comes near it cools faster, and then its plan depends on the
+    machine's speed; without it the whole mode repeats on any machine.
+
     Rules the CP-SAT model leaves out are refused with a code before any
     search (see :mod:`mobiroute.vrp.method` for the choice that avoids them).
     """
@@ -446,7 +452,14 @@ def solve_exact_mode(
     if inst.time_cost != "operating":
         raise ValueError("EXACT_DUTY_TIME_COST_UNSUPPORTED")
     budget = time_limit / 2
-    start = solve(inst, AlnsConfig(iterations=iterations or 2000, seed=seed))
+    start = solve(
+        inst,
+        AlnsConfig(
+            iterations=2000 if iterations is None else iterations,
+            time_limit=start_time_limit,
+            seed=seed,
+        ),
+    )
     hint = start.solution if start.verdict.feasible else None
     runs = [("warm", solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]
     if runs[0][1].status != "OPTIMAL":

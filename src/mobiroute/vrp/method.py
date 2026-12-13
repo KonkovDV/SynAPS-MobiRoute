@@ -6,7 +6,7 @@ model grows with the square of the stops and the budget is better spent on
 ALNS. The CP-SAT model also leaves out some rules of the day (driver rests,
 several trips per shift, time-of-day traffic, a shift paid from departure to
 return); a day with any of them goes to ALNS, which keeps them all. The CLI
-(``vrp-solve --solver auto``) and the HTTP service (``"method": "auto"``) take
+(``vrp-solve --solver auto``) and the HTTP service (``"solver": "auto"``) take
 the same decision from here, so a day gets the same method whichever way it
 arrives.
 
