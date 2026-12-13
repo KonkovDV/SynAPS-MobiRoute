@@ -25,7 +25,7 @@ DEFAULT_HIERARCHY: list[PriorityLevel] = [
 
 
 def trip_sort_key(trip: TripRequest) -> tuple[object, ...]:
-    """Lexicographic sort for greedy/FIFO hybrids — transparent ranks.
+    """Lexicographic sort for greedy/FIFO hybrids, with transparent ranks.
 
     Frozen confirmed trips and unpaired outbounds are placed before
     ``same_vehicle_as`` returns so pairing cannot fail by sort order.

@@ -1,4 +1,4 @@
-"""Limited beam search over pooling insertions — heuristic, never OPTIMAL."""
+"""Limited beam search over pooling insertions; a heuristic, never OPTIMAL."""
 
 from __future__ import annotations
 

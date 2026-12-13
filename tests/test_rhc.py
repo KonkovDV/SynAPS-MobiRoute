@@ -1,4 +1,4 @@
-"""Rolling horizon — heuristic, never OPTIMAL."""
+"""Rolling horizon is a heuristic and never reports OPTIMAL."""
 
 from __future__ import annotations
 

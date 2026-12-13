@@ -18,7 +18,7 @@ def _clock_owner(key: str) -> str:
 
 
 class ManualOverride(StrictModel):
-    operator_id: str  # pseudonymous staff id — never FIO in open logs
+    operator_id: str  # pseudonymous staff id; full names never reach open logs
     trip_id: str
     action: str  # ACCEPT | REJECT | REASSIGN | FREEZE_OVERRIDE
     reason_code: str = ReasonCode.MANUAL_REVIEW_REQUIRED.value

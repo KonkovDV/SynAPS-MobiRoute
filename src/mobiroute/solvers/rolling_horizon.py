@@ -1,4 +1,4 @@
-"""Rolling-horizon day-ahead composition. Heuristic — never OPTIMAL.
+"""Rolling-horizon day-ahead composition. A heuristic: it never reports OPTIMAL.
 
 Pattern: SynAPS RHC (window + overlap + freeze) and Gaul et al. ATMOS-style
 event horizons. Each window inserts only trips whose earliest pickup is visible
