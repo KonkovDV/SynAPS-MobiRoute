@@ -390,3 +390,85 @@ def _add_hint(
             model.add_hint(lit, 1 if arc in chosen else 0)
             count += 1
     return count
+
+
+@dataclass(frozen=True, slots=True)
+class ExactMode:
+    """The plan ``solve_exact_mode`` kept, its verdict and where it came from."""
+
+    solution: Solution
+    verdict: Verdict
+    #: ``"warm"`` or ``"cold"``: a CP-SAT run; ``"alns"``: the ALNS start,
+    #: which CP-SAT did not beat; ``"none"``: no run gave a feasible plan, and
+    #: the last CP-SAT run's plan is returned with its verdict.
+    source: str
+    #: CP-SAT status of the kept run, or of the last run for ``"alns"`` and
+    #: ``"none"``.
+    status: str
+    #: CP-SAT runs made: one when the warm run proves the optimum, else two.
+    runs: int
+
+    def label(self, lang: str = "en") -> str:
+        """Where the plan came from, in Russian (``"ru"``) or English."""
+        ru = lang == "ru"
+        if self.source == "alns":
+            return "план ALNS, CP-SAT лучше не нашёл" if ru else "ALNS plan, CP-SAT found no better"
+        if self.source == "warm":
+            return f"CP-SAT {self.status}, " + ("тёплый старт" if ru else "warm start")
+        if self.source == "cold":
+            return f"CP-SAT {self.status}, " + ("холодный старт" if ru else "cold start")
+        return f"CP-SAT {self.status}"
+
+
+def solve_exact_mode(
+    inst: Instance,
+    *,
+    time_limit: float = 60.0,
+    iterations: int | None = None,
+    seed: int = 1,
+) -> ExactMode:
+    """The exact mode of ``vrp-solve``, ``vrp-compare`` and the HTTP service.
+
+    As in the SynAPS core: ALNS (``iterations``, default 2000) gives CP-SAT a
+    plan to start from, and that plan stays among the candidates, so by the
+    search objective the answer is never worse than the heuristic one. A cold
+    run gets the other half of ``time_limit`` when the warm run does not prove
+    the optimum, because a hint can also hold the search near itself. Both
+    runs are deterministic: the same input gives the same plan on any machine.
+    The plan with the lowest search objective among the verified ones is kept.
+
+    Rules the CP-SAT model leaves out are refused with a code before any
+    search (see :mod:`mobiroute.vrp.method` for the choice that avoids them).
+    """
+    from mobiroute.vrp.alns import AlnsConfig, search_objective, solve
+
+    inst.require_core_model("EXACT")
+    if inst.time_cost != "operating":
+        raise ValueError("EXACT_DUTY_TIME_COST_UNSUPPORTED")
+    budget = time_limit / 2
+    start = solve(inst, AlnsConfig(iterations=iterations or 2000, seed=seed))
+    hint = start.solution if start.verdict.feasible else None
+    runs = [("warm", solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]
+    if runs[0][1].status != "OPTIMAL":
+        runs.append(("cold", solve_exact(inst, time_limit=budget, deterministic=True)))
+    last = runs[-1][1]
+    options = [
+        (
+            search_objective(inst, ex.solution),
+            ExactMode(ex.solution, ex.verdict, name, ex.status, len(runs)),
+        )
+        for name, ex in runs
+        if ex.verdict.feasible
+    ]
+    if start.verdict.feasible:
+        options.append(
+            (
+                search_objective(inst, start.solution),
+                ExactMode(start.solution, start.verdict, "alns", last.status, len(runs)),
+            )
+        )
+    if options:
+        # ``min`` keeps the first of equal objectives: a CP-SAT plan before the
+        # ALNS start, as the CLI always did.
+        return min(options, key=lambda o: o[0])[1]
+    return ExactMode(last.solution, last.verdict, "none", last.status, len(runs))

@@ -23,6 +23,7 @@ from mobiroute.solvers.native_accel import NATIVE_REQUIRED
 from mobiroute.solvers.nearest import solve_nearest
 from mobiroute.solvers.rolling_horizon import solve_rolling_horizon
 from mobiroute.validation.privacy import log_safe
+from mobiroute.vrp.method import EXACT_MAX_ORDERS, EXACT_MIN_SECONDS
 
 #: ``vrp-solve`` exit statuses. 0: the plan is verified and serves every
 #: mandatory order. 2: the input was refused or the plan breaks a rule.
@@ -36,6 +37,7 @@ VRP_SOLVE_EXITS = (
     "2 the input was refused or the plan breaks a rule; "
     "3 the plan is verified and written, but mandatory orders are left without a vehicle"
 )
+
 VRP_VERIFY_EXITS = (
     "exit status: 0 the plan keeps every rule and serves every mandatory order; "
     "2 the input was refused or the plan breaks a rule (the report names which); "
@@ -172,7 +174,15 @@ def main(argv: list[str] | None = None) -> int:
         default="ru",
         help="language of the printed summary, route sheets and prices",
     )
-    v.add_argument("--solver", choices=["alns", "ortools", "exact"], default="alns")
+    v.add_argument(
+        "--solver",
+        choices=["alns", "ortools", "exact", "auto"],
+        default="alns",
+        help="auto: exact CP-SAT with an ALNS warm start up to "
+        f"{EXACT_MAX_ORDERS} orders and {EXACT_MIN_SECONDS:g} s of budget on a day "
+        "without rests, reloads or traffic, ALNS otherwise; the choice and its "
+        "reason are printed",
+    )
     v.add_argument(
         "--iterations",
         type=int,
@@ -516,8 +526,8 @@ def _vrp_instance(args: argparse.Namespace) -> tuple[object, object]:
 
 
 def _vrp_solve(args: argparse.Namespace) -> int:
-    from mobiroute.vrp.alns import AlnsConfig, search_objective, solve
-    from mobiroute.vrp.exact import solve_exact
+    from mobiroute.vrp.alns import AlnsConfig, solve
+    from mobiroute.vrp.exact import solve_exact_mode
     from mobiroute.vrp.model import Instance
     from mobiroute.vrp.ortools_baseline import solve_ortools
     from mobiroute.vrp.verify import Verdict
@@ -525,52 +535,25 @@ def _vrp_solve(args: argparse.Namespace) -> int:
     inst, built = _vrp_instance(args)
     assert isinstance(inst, Instance)
     ru = args.lang == "ru"
-    if args.prices and args.solver != "alns":
+    solver = args.solver
+    if solver == "auto":
+        solver, why = _auto_method(inst, args.time_limit, args.prices, ru)
+        print(log_safe(why))
+    if args.prices and solver != "alns":
         raise ValueError("PRICES_NEED_THE_ALNS_ROUTE_POOL")
     started = time.perf_counter()
     verdict: Verdict
     prices = None
-    if args.solver == "ortools":
+    if solver == "ortools":
         run = solve_ortools(inst, time_limit=args.time_limit or 10.0)
         solution, verdict, label = run.solution, run.verdict, f"OR-Tools {run.status}"
-    elif args.solver == "exact":
-        # As in the SynAPS core: ALNS gives CP-SAT a plan to start from, so the
-        # answer is never worse than the heuristic one; a cold run gets the
-        # other half of the budget, because a hint can also hold the search
-        # near itself. Both runs are deterministic: the same input gives the
-        # same plan on any machine. The cheapest verified plan is kept.
-        budget = (args.time_limit or 60.0) / 2
-        start = solve(inst, AlnsConfig(iterations=args.iterations or 2000, seed=args.seed))
-        hint = start.solution if start.verdict.feasible else None
-        warm, cold = ("тёплый старт", "холодный старт") if ru else ("warm start", "cold")
-        runs = [(warm, solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]
-        if runs[0][1].status != "OPTIMAL":
-            runs.append((cold, solve_exact(inst, time_limit=budget, deterministic=True)))
-        options = [
-            (
-                search_objective(inst, ex.solution),
-                f"CP-SAT {ex.status}, {name}",
-                ex.solution,
-                ex.verdict,
-            )
-            for name, ex in runs
-            if ex.verdict.feasible
-        ]
-        if start.verdict.feasible:
-            kept = "план ALNS, CP-SAT лучше не нашёл" if ru else "ALNS plan, CP-SAT found no better"
-            options.append(
-                (
-                    search_objective(inst, start.solution),
-                    kept,
-                    start.solution,
-                    start.verdict,
-                )
-            )
-        if options:
-            _, label, solution, verdict = min(options, key=lambda o: o[0])
-        else:
-            ex = runs[-1][1]
-            solution, verdict, label = ex.solution, ex.verdict, f"CP-SAT {ex.status}"
+    elif solver == "exact":
+        # ALNS start, a warm and a cold deterministic CP-SAT run, the cheapest
+        # verified plan kept: ``mobiroute.vrp.exact.solve_exact_mode``.
+        mode = solve_exact_mode(
+            inst, time_limit=args.time_limit or 60.0, iterations=args.iterations, seed=args.seed
+        )
+        solution, verdict, label = mode.solution, mode.verdict, mode.label("ru" if ru else "en")
     else:
         if args.iterations is not None:
             iterations = args.iterations
@@ -712,6 +695,18 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         print(log_safe(line))
         return EXIT_INCOMPLETE
     return EXIT_OK
+
+
+def _auto_method(inst: Any, time_limit: float | None, prices: bool, ru: bool) -> tuple[str, str]:
+    """The method `--solver auto` picks for a day, and the reason in words.
+
+    The decision lives in ``mobiroute.vrp.method``, shared with the HTTP service:
+    the size and the budget, and the rules of the day the exact model leaves out.
+    """
+    from mobiroute.vrp.method import choose_for, explain
+
+    choice = choose_for(inst, time_limit, prices=prices)
+    return choice.method, explain(choice, "ru" if ru else "en")
 
 
 def _num_ru(x: float) -> str:
