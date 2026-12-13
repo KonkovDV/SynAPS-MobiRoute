@@ -1,4 +1,4 @@
-"""Incremental repair — disruption replan that prefers frozen assignments."""
+"""Incremental repair: a disruption replan that prefers frozen assignments."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def solve_incremental_repair(
     driver_unavailable_id: str | None = None,
     traffic_delay_minutes: int = 0,
 ) -> tuple[DayProblem, PlanningResult, PlanDiff]:
-    """Named repair step. Heuristic — never OPTIMAL."""
+    """Named repair step. A heuristic: it never reports OPTIMAL."""
     updated, result, diff = recover_disruption(
         problem,
         baseline,

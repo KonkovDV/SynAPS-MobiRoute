@@ -199,7 +199,7 @@ def solve_alns(
     sa_initial_temp: float = 40.0,
     sa_cooling: float = 0.92,
 ) -> PlanningResult:
-    """Adaptive destroy/repair. Heuristic only — never OPTIMAL."""
+    """Adaptive destroy/repair. A heuristic: it never reports OPTIMAL."""
     problem = validate_problem(problem)
     seed = problem.seed if rng_seed is None else rng_seed
     rng = random.Random(seed)

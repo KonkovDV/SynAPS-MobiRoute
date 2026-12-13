@@ -523,7 +523,7 @@ def scenario_group(seed: int = 42) -> DayProblem:
 
 
 def scenario_wav_shortage(seed: int = 42) -> DayProblem:
-    """More wheelchair trips than WAV seats — explainable rejects, not silent drops."""
+    """More wheelchair trips than WAV seats: every reject has a reason, none is silent."""
     vehicles, drivers = _fleet(seed, sedans=2, wavs=1, group_bus=False)
     passengers: list[PassengerProfile] = []
     requests: list[TripRequest] = []
@@ -814,7 +814,7 @@ def scenario_untrained_driver(seed: int = 42) -> DayProblem:
 
 
 def scenario_agency_missed(seed: int = 42) -> DayProblem:
-    """Agency missed trip (vehicle never arrives) — Zvenigorod-style complaint, synthetic."""
+    """Agency missed trip: the vehicle never arrives, as in the Zvenigorod complaint."""
     vehicles, drivers = _fleet(seed, sedans=1, wavs=0, group_bus=False)
     pid, tid = _uid(seed, "ops_miss_p", 0), _uid(seed, "ops_miss_t", 0)
     passengers = [_passenger(pid, elig=EligibilityClass.STANDARD)]

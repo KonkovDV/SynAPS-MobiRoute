@@ -1,4 +1,4 @@
-"""Required PyO3 native seam — greedy/beam/ALNS/online scoring is Rust-only."""
+"""Required PyO3 native seam: greedy, beam, ALNS and online scoring run in Rust."""
 
 from __future__ import annotations
 

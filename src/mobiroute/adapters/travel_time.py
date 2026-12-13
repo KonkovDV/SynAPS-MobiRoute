@@ -1,4 +1,4 @@
-"""Travel-time adapter — synthetic matrix now; external engines later."""
+"""Travel-time adapter: a synthetic matrix, with room for external engines."""
 
 from __future__ import annotations
 

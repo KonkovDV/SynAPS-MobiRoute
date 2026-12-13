@@ -78,7 +78,7 @@ def select_driver(
     preferred_id: str | None = None,
     index: DriverIndex | None = None,
 ) -> str | None:
-    """Pick a free compatible driver. Returns None — never a random fallback."""
+    """Pick a free compatible driver, or return None; there is no random fallback."""
     return (index or DriverIndex(problem)).pick(
         vehicle,
         needs_accessibility=needs_accessibility,

@@ -120,7 +120,7 @@ class TripRequest(StrictModel):
     frozen: bool = False
     max_detour_ratio: float = Field(default=3.0, gt=0, strict=True)
     data_provenance: DataProvenance = DataProvenance.SYNTHETIC
-    # Coordinates only allowed in protected/private mode — omit in open synthetic.
+    # Coordinates are allowed only in protected/private mode; open data omits them.
     pickup_coordinates: tuple[float, float] | None = None
     dropoff_coordinates: tuple[float, float] | None = None
     # Policy-shaped labels for synthetic ops scenarios (not legal eligibility).

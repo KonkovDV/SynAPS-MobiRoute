@@ -1,4 +1,4 @@
-"""Geocoder stub — open mode uses zones only; never persist real addresses in git."""
+"""Geocoder stub: open mode uses zones only, and real addresses never go into git."""
 
 from __future__ import annotations
 

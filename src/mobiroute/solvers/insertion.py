@@ -1,4 +1,4 @@
-"""Insertion helpers — currently delegated to greedy online insertion."""
+"""Insertion helpers, delegated to greedy online insertion."""
 
 from mobiroute.dispatch.online_insertion import online_insert
 

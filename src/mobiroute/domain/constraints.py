@@ -1,4 +1,4 @@
-"""Constraint catalog — normative list mirrored in docs/mathematical-formulation.md."""
+"""Constraint catalog, mirrored in docs/mathematical-formulation.md."""
 
 from math import isfinite
 

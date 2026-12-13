@@ -1,4 +1,4 @@
-"""ALNS destroy/repair heuristic — never OPTIMAL."""
+"""The ALNS destroy/repair heuristic never reports OPTIMAL."""
 
 from __future__ import annotations
 

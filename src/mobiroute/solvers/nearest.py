@@ -1,4 +1,4 @@
-"""Nearest feasible vehicle baseline (heuristic — never OPTIMAL)."""
+"""Nearest feasible vehicle baseline (a heuristic, never OPTIMAL)."""
 
 from __future__ import annotations
 

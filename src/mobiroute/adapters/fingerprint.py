@@ -1,4 +1,4 @@
-"""Stable hashing — never use Python built-in hash() for fingerprints."""
+"""Stable hashing. Python's built-in hash() is never used for fingerprints."""
 
 from __future__ import annotations
 
