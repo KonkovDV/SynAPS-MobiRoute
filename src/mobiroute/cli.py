@@ -36,6 +36,47 @@ VRP_SOLVE_EXITS = (
     "2 the input was refused or the plan breaks a rule; "
     "3 the plan is verified and written, but mandatory orders are left without a vehicle"
 )
+VRP_VERIFY_EXITS = (
+    "exit status: 0 the plan keeps every rule and serves every mandatory order; "
+    "2 the input was refused or the plan breaks a rule (the report names which); "
+    "3 the plan keeps every rule, but mandatory orders are left without a vehicle"
+)
+
+
+def _seed(text: str) -> int:
+    """A search seed: a whole number from 0, as the Rust kernel takes it unsigned."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if not 0 <= value < 2**64:
+        raise argparse.ArgumentTypeError(f"must be from 0 to 2**64 - 1, got {value}")
+    return value
+
+
+def _add_vrp_source(parser: argparse.ArgumentParser) -> None:
+    """Where a rich-VRP day comes from: a file, a generator or coordinates."""
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument(
+        "--instance", type=Path, help="Solomon, Li & Lim, Sartori-Buriol, Cordeau or JSON file"
+    )
+    src.add_argument(
+        "--generate", choices=["cargo", "shuttle", "plant"], help="synthetic operating day"
+    )
+    src.add_argument(
+        "--geo", type=Path, help="orders and fleet with coordinates (mobiroute.vrp.geo.v1 JSON)"
+    )
+    parser.add_argument(
+        "--osrm", default=None, help="OSRM server URL for road matrices of --geo (else offline)"
+    )
+    parser.add_argument("--osrm-profile", default="driving")
+    parser.add_argument(
+        "--valhalla",
+        default=None,
+        help="Valhalla server URL for --geo: truck-aware matrices (weight, height, axle load)",
+    )
+    parser.add_argument("--seed", type=_seed, default=7)
+    parser.add_argument("--orders", type=int, default=None, help="size of a generated day")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -113,25 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Rich VRP: heterogeneous fleet, capacity vector, windows, pickup and delivery",
         epilog=VRP_SOLVE_EXITS,
     )
-    src = v.add_mutually_exclusive_group(required=True)
-    src.add_argument(
-        "--instance", type=Path, help="Solomon, Li & Lim, Sartori-Buriol, Cordeau or JSON file"
-    )
-    src.add_argument(
-        "--generate", choices=["cargo", "shuttle", "plant"], help="synthetic operating day"
-    )
-    src.add_argument(
-        "--geo", type=Path, help="orders and fleet with coordinates (mobiroute.vrp.geo.v1 JSON)"
-    )
-    v.add_argument(
-        "--osrm", default=None, help="OSRM server URL for road matrices of --geo (else offline)"
-    )
-    v.add_argument("--osrm-profile", default="driving")
-    v.add_argument(
-        "--valhalla",
-        default=None,
-        help="Valhalla server URL for --geo: truck-aware matrices (weight, height, axle load)",
-    )
+    _add_vrp_source(v)
     v.add_argument(
         "--sheets",
         action="store_true",
@@ -146,8 +169,6 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument(
         "--lang", choices=["ru", "en"], default="ru", help="language of route sheets and prices"
     )
-    v.add_argument("--seed", type=int, default=7)
-    v.add_argument("--orders", type=int, default=None, help="size of a generated day")
     v.add_argument("--solver", choices=["alns", "ortools", "exact"], default="alns")
     v.add_argument(
         "--iterations",
@@ -161,6 +182,21 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--backend", choices=["auto", "python", "native"], default="auto")
     v.add_argument("--out-dir", type=Path, required=True)
     v.add_argument("--svg", action="store_true", help="also write routes.svg")
+
+    vv = sub.add_parser(
+        "vrp-verify",
+        help="Check a plan from this engine or any other system; name the rules it breaks",
+        epilog=VRP_VERIFY_EXITS,
+    )
+    _add_vrp_source(vv)
+    vv.add_argument(
+        "--plan",
+        type=Path,
+        required=True,
+        help="plan JSON: the solution.json of vrp-solve, or the same shape from another system",
+    )
+    vv.add_argument("--lang", choices=["ru", "en"], default="ru", help="language of the report")
+    vv.add_argument("--out-dir", type=Path, default=None, help="also write verdict.json here")
 
     rt = sub.add_parser(
         "vrp-dispatch", help="Replay a day of live orders through a dispatch policy"
@@ -442,6 +478,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "vrp-solve":
         return _vrp_solve(args)
 
+    if args.cmd == "vrp-verify":
+        return _vrp_verify(args)
+
     if args.cmd == "vrp-dispatch":
         return _vrp_dispatch(args)
 
@@ -649,6 +688,102 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         print(log_safe(line))
         return EXIT_INCOMPLETE
     return EXIT_OK
+
+
+def _plural_ru(n: int, one: str, few: str, many: str) -> str:
+    """The Russian noun form after a count: 1 нарушение, 2 нарушения, 5 нарушений."""
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def _verdict_ru(verdict: Any) -> str:
+    """``Verdict.summary`` in Russian, with comma decimals."""
+    if verdict.feasible and verdict.complete:
+        state = "план выполним"
+    elif verdict.feasible:
+        state = "план выполним, но взяты не все обязательные заказы"
+    else:
+        n = len(verdict.violations)
+        state = f"план невыполним ({n} {_plural_ru(n, 'нарушение', 'нарушения', 'нарушений')})"
+    total = len(verdict.served) + len(verdict.unassigned)
+    distance = f"{verdict.cost.distance:.2f}".replace(".", ",")
+    cost = f"{verdict.cost.total:.2f}".replace(".", ",")
+    return (
+        f"{state}; обслужено {len(verdict.served)} из {total}; "
+        f"машин {verdict.cost.vehicles}; расстояние {distance}; стоимость {cost}"
+    )
+
+
+def _vrp_verify(args: argparse.Namespace) -> int:
+    """Check a plan from a file and say, in words, which rules it breaks.
+
+    For a route no schedule can save, the certificate is printed as the
+    constraints of its negative cycle with their minutes, and the deficit.
+    """
+    from mobiroute.vrp.model import Instance
+    from mobiroute.vrp.schedule import describe
+    from mobiroute.vrp.solution import Solution
+    from mobiroute.vrp.verify import verify
+
+    inst, _built = _vrp_instance(args)
+    assert isinstance(inst, Instance)
+    plan = Solution.from_json(args.plan.read_text(encoding="utf-8"), inst)
+    verdict = verify(inst, plan)
+    ru = args.lang == "ru"
+    # Generated days, coordinate input and this engine's JSON count minutes
+    # from midnight; the literature formats (Solomon, Cordeau, ...) do not.
+    clock = args.instance is None or args.instance.suffix == ".json"
+    certificates = []
+    lines = [f"{inst.name}: {_verdict_ru(verdict) if ru else verdict.summary()}"]
+    for r_idx, cert in verdict.certificates:
+        route = plan.routes[r_idx]
+        vt = inst.vehicle_types[route.vehicle_type]
+        short = f"{cert.short_by:.1f}".replace(".", ",") if ru else f"{cert.short_by:.1f}"
+        reasons = describe(
+            inst, cert.labels, lang=args.lang, vehicle_type=route.vehicle_type, clock=clock
+        )
+        head = (
+            f"маршрут {r_idx + 1} ({vt.id}): расписания нет, не хватает {short} мин"
+            if ru
+            else f"route {r_idx + 1} ({vt.id}): no schedule exists, {short} min short"
+        )
+        lines += [head, *(f"  {reason}" for reason in reasons)]
+        certificates.append(
+            {
+                "route": r_idx + 1,
+                "vehicle_type": vt.id,
+                "short_by": cert.short_by,
+                "labels": list(cert.labels),
+                "reasons": reasons,
+            }
+        )
+    others = [v for v in verdict.violations if not v.startswith("SCHEDULE:")]
+    lines += [("нарушение: " if ru else "violation: ") + v for v in others]
+    for line in lines:
+        print(log_safe(line))
+    if args.out_dir is not None:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        report = {
+            "instance": inst.name,
+            "feasible": verdict.feasible,
+            "complete": verdict.complete,
+            "violations": list(verdict.violations),
+            "certificates": certificates,
+            "served": list(verdict.served),
+            "unassigned": list(verdict.unassigned),
+            "vehicles": verdict.cost.vehicles,
+            "distance": round(verdict.cost.distance, 4),
+            "cost": round(verdict.cost.total, 4),
+        }
+        (args.out_dir / "verdict.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    if not verdict.feasible:
+        return EXIT_ERROR
+    return EXIT_OK if verdict.complete else EXIT_INCOMPLETE
 
 
 def _carriable(inst: Any, r: int) -> bool:

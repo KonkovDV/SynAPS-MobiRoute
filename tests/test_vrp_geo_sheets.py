@@ -318,6 +318,51 @@ def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
         (_set("orders.0.delivery.to", "25:99"), "GEO_TIME_INVALID"),
         (_set("profiles", {}), "GEO_PROFILES_MISSING"),
         (_set("vehicle_types.0.capacity", [1000]), "VRP_CAPACITY_INVALID"),
+        # A misspelt key used to load the day without the rule it names.
+        (
+            _set("vehicle_types.0.rest", {"max_driving_min": 270, "duration_min": 45}),
+            "GEO_UNKNOWN_FIELD:vehicle_types.van.rest",
+        ),
+        (_set("orders.0.delivery.service", 5), "GEO_UNKNOWN_FIELD:orders.A.delivery.service"),
+        (_set("profiles.road.speed", 30), "GEO_UNKNOWN_FIELD:profiles.road.speed"),
+        (_set("colour", "red"), "GEO_UNKNOWN_FIELD:colour"),
+        # Strings where lists belong split into letters: "truck" banned t, r, u, c, k.
+        (
+            _set(
+                "zones",
+                [{"id": "c", "center": [55.76, 52.42], "radius_km": 3, "banned_types": "van"}],
+            ),
+            "GEO_ZONE_INVALID:c:banned_types",
+        ),
+        (_set("orders.0.skills", "cold"), "GEO_FIELD_INVALID:A.skills"),
+        (_set("vehicle_types.0.skills", "old cart"), "GEO_FIELD_INVALID:van.skills"),
+        # NaN makes "weight > limit" false and a radius contain nothing.
+        (
+            _set("zones", [{"id": "c", "center": [55.76, 52.42], "radius_km": math.nan}]),
+            "GEO_ZONE_INVALID:c:radius_km",
+        ),
+        (
+            lambda d: (
+                d["vehicle_types"][0].update(gross_weight_t=math.nan),
+                d.update(
+                    zones=[
+                        {
+                            "id": "c",
+                            "center": [55.76, 52.42],
+                            "radius_km": 3,
+                            "max_gross_weight_t": 3.5,
+                        }
+                    ]
+                ),
+            ),
+            "GEO_VEHICLE_ATTRIBUTE_INVALID:van:gross_weight_t",
+        ),
+        (_set("profiles.road.speed_kmh", math.inf), "GEO_PROFILE_INVALID"),
+        (_set("profiles.road.speed_kmh", math.nan), "GEO_PROFILE_INVALID"),
+        (_set("vehicle_types.0.hired", "false"), "GEO_FIELD_INVALID:van.hired"),
+        (_set("vehicle_types.0.capacity", [True, 4]), "GEO_FIELD_INVALID:van.capacity"),
+        (_set("depots.0.load_min", "abc"), "GEO_FIELD_INVALID:D.load_min"),
+        (lambda d: d.update(depots=[], orders=[]), "GEO_NO_PLACES"),
     ],
 )
 def test_build_rejects_bad_documents(change: Callable[[dict[str, Any]], None], code: str) -> None:

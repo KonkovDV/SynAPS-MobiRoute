@@ -132,10 +132,11 @@ def solve_set_partitioning(
         for cl, u in enumerate(uses)
         if sum(u.values()) > len(classes[cl])
     ]
-    # An order the incumbent serves gets no "left out" variable: the incumbent
-    # shows that covering all of them at once is possible, so the optimum is
-    # unchanged, and the model loses the huge must-serve penalties that make
-    # its LP badly scaled. Orders the incumbent leaves out keep the variable.
+    # A must-serve order the incumbent serves gets no "left out" variable: the
+    # incumbent shows that covering all of them at once is possible, so the
+    # optimum is unchanged, and the model loses the huge must-serve penalties
+    # that make its LP badly scaled. Orders with their own penalty, orders no
+    # column covers and orders the incumbent leaves out keep the variable.
     optional = [
         not cover[r]
         or c.penalty[r] < MUST_SERVE_PENALTY

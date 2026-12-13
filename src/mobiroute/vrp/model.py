@@ -73,18 +73,23 @@ class Request:
 class BreakRule:
     """Driver rest rule: at most ``max_driving`` minutes of driving between rests.
 
-    The 4.5 h / 45 min norm (EU Regulation 561/2006, art. 7; the Russian
-    order on drivers' working time sets the same limits) with a daily
-    driving limit of ``2 * max_driving``: a route that drives more than
-    ``max_driving`` minutes needs one rest of ``duration`` minutes, taken
-    between two services so that neither side drives more than
-    ``max_driving``. A rest is not work: it is not priced, and idle time in
-    its gap can hold it.
+    The 4.5 h / 45 min norm (EU Regulation 561/2006, art. 7; Russian
+    Ministry of Transport Order No. 160 of 14.04.2026, points 8 and 11, sets
+    the same limits) with a daily driving limit of ``2 * max_driving``: a
+    route that drives more than ``max_driving`` minutes needs one rest of
+    ``duration`` minutes, taken between two services so that neither side
+    drives more than ``max_driving``. A rest is not work: it is not priced,
+    and idle time in its gap can hold it.
+
+    The model allows one rest per route. Legs of 200, 200 and 140 minutes
+    with ``max_driving = 270`` are legal with two rests, but no single cut
+    leaves both sides within 270, so the route gets a ``DRIVING``
+    certificate (70 minutes over, at the best cut).
 
     ``split`` allows the break in two parts, the first of at least
     ``split[0]`` and the second of at least ``split[1]`` minutes, in this
-    order (15 + 30 under art. 7 of the EU regulation and Order No. 424). The
-    driving counter resets only after the second part.
+    order (15 + 30 under the same article and points); the second part may
+    not be the shorter one. The driving counter resets only after it.
     """
 
     max_driving: float = 270.0
@@ -105,6 +110,68 @@ def require_whole(value: object, code: str, *, minimum: int = 0) -> int:
     return value
 
 
+def refuse_unknown(raw: object, allowed: frozenset[str], code: str, where: str) -> None:
+    """Refuse a key that a file format does not define.
+
+    Optional rules are read with defaults, so a misspelt key (``rest`` for
+    ``rests``) would load the file without the rule and say nothing. The
+    first unknown key in sorted order becomes ``ValueError("<code>:<where>.<key>")``.
+    A value that is not a mapping is left to the reader's own shape checks.
+    """
+    if isinstance(raw, Mapping):
+        extra = sorted(str(key) for key in raw if key not in allowed)
+        if extra:
+            raise ValueError(f"{code}:{where}.{extra[0]}" if where else f"{code}:{extra[0]}")
+
+
+def items_of(value: object) -> list[tuple[str, object]]:
+    """``(label, item)`` pairs of a list read from a file, labelled by ``id`` where given."""
+    if not isinstance(value, list | tuple):
+        return []
+    return [
+        (str(item.get("id", k)) if isinstance(item, Mapping) else str(k), item)
+        for k, item in enumerate(value)
+    ]
+
+
+def has_code(exc: Exception) -> bool:
+    """Whether an error message starts with a code such as ``VRP_COUNT_INVALID``.
+
+    ``float("abc")`` raises a ``ValueError`` too, with a message meant for a
+    programmer; the readers give such errors a code of their own.
+    """
+    head = str(exc).split(":", 1)[0]
+    return bool(head) and head.replace("_", "").isalnum() and head.isupper()
+
+
+def require_number(value: object, code: str) -> float:
+    """A number read from a file, or ``ValueError(code)``.
+
+    ``True`` would become 1.0 and ``"6"`` 6.0 through ``float()``; both are
+    refused, so that a file says what the plan uses. ``NaN`` and infinities
+    pass here: the model's own checks decide where they are allowed.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(code)
+    return float(value)
+
+
+def require_flag(value: object, code: str) -> bool:
+    """A JSON ``true`` or ``false``; ``"false"`` would be true through ``bool()``."""
+    if not isinstance(value, bool):
+        raise ValueError(code)
+    return value
+
+
+def require_names(value: object, code: str) -> frozenset[str]:
+    """A list of strings; a bare string would split into letters (``"cold"``)."""
+    if isinstance(value, str | bytes) or not isinstance(value, list | tuple):
+        raise ValueError(code)
+    if not all(isinstance(v, str) for v in value):
+        raise ValueError(code)
+    return frozenset(value)
+
+
 def require_count(value: object, who: str) -> int:
     """A fleet size: a whole number. ``True`` and ``2.7`` are refused, not rounded."""
     return require_whole(value, f"VRP_COUNT_INVALID:{who}")
@@ -116,9 +183,10 @@ class VehicleType:
 
     ``cost_per_time`` is charged on operating time (driving plus service),
     not on idle waiting, so an insertion changes it by a closed-form amount.
-    ``max_duration`` caps the time from leaving the start depot to arriving at
-    the end depot (a shift length); the departure time is free within the
-    shift, so the cap is checked against the shortest feasible duration.
+    ``max_duration`` caps the time from the start of service at the start
+    depot (loading included) to arriving at the end depot (a shift length);
+    the departure time is free within the shift, so the cap is checked
+    against the shortest feasible duration.
 
     Multi-trip vehicles list ``reload_nodes``: stops at a depot where the
     vehicle unloads what it collected and loads the deliveries of its next
@@ -265,13 +333,30 @@ def _check_matrix(name: str, matrix: Matrix, n: int) -> None:
         raise ValueError(f"VRP_MATRIX_SHAPE:{name}")
     for row in matrix:
         for value in row:
-            if not (value >= 0.0) or math.isinf(value) or math.isnan(value):
+            if not 0.0 <= value <= MAX_MINUTES:
                 raise ValueError(f"VRP_MATRIX_VALUE:{name}")
+
+
+#: Largest magnitude of a time in minutes (about 1,900 years). Bellman-Ford
+#: adds arc weights; with values near the float limit (1e308) the sums
+#: overflow to -inf, every comparison turns false and a negative cycle goes
+#: unseen, so the verifier would pass an impossible plan.
+MAX_MINUTES = 1e9
 
 
 def _amount(value: float) -> bool:
     """A finite number that is not negative (``NaN`` fails every comparison)."""
     return 0.0 <= value < INF
+
+
+def _minutes(value: float, *, no_limit: bool = False) -> bool:
+    """A time within ``MAX_MINUTES``; ``+inf`` only where it means "no limit"."""
+    return -MAX_MINUTES <= value <= MAX_MINUTES or (no_limit and value == INF)
+
+
+def _duration(value: float) -> bool:
+    """A length of time: not negative and within ``MAX_MINUTES``."""
+    return 0.0 <= value <= MAX_MINUTES
 
 
 def _validate(inst: Instance) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -296,9 +381,9 @@ def _validate(inst: Instance) -> tuple[tuple[int, ...], tuple[int, ...]]:
         if node.id != k:
             raise ValueError("VRP_NODE_IDS_MUST_BE_SEQUENTIAL")
         if (
-            not _amount(node.service)
-            or not math.isfinite(node.earliest)
-            or math.isnan(node.latest)
+            not _duration(node.service)
+            or not _minutes(node.earliest)
+            or not _minutes(node.latest, no_limit=True)
             or node.earliest > node.latest
         ):
             raise ValueError(f"VRP_NODE_WINDOW_INVALID:{k}")
@@ -316,7 +401,7 @@ def _validate(inst: Instance) -> tuple[tuple[int, ...], tuple[int, ...]]:
             not sp.factors
             or len(sp.starts) != len(sp.factors)
             or any(not (f > 0 and math.isfinite(f)) for f in sp.factors)
-            or any(not math.isfinite(x) for x in sp.starts)
+            or any(not _minutes(x) for x in sp.starts)
             or any(not b > a for a, b in zip(sp.starts, sp.starts[1:], strict=False))
         ):
             raise ValueError(f"VRP_SPEED_PROFILE_INVALID:{name}")
@@ -337,30 +422,30 @@ def _validate(inst: Instance) -> tuple[tuple[int, ...], tuple[int, ...]]:
         if vt.profile not in inst.profiles:
             raise ValueError(f"VRP_UNKNOWN_PROFILE:{vt.id}:{vt.profile}")
         if (
-            not math.isfinite(vt.shift_start)
-            or math.isnan(vt.shift_end)
+            not _minutes(vt.shift_start)
+            or not _minutes(vt.shift_end, no_limit=True)
             or vt.shift_start > vt.shift_end
         ):
             raise ValueError(f"VRP_SHIFT_INVALID:{vt.id}")
-        if vt.max_duration is not None and not _amount(vt.max_duration):
+        if vt.max_duration is not None and not _duration(vt.max_duration):
             raise ValueError(f"VRP_MAX_DURATION_INVALID:{vt.id}")
         for value in (vt.fixed_cost, vt.cost_per_distance, vt.cost_per_time):
             if not _amount(value):
                 raise ValueError(f"VRP_COST_INVALID:{vt.id}")
         if vt.breaks is not None and not (
-            0.0 < vt.breaks.max_driving < INF and _amount(vt.breaks.duration)
+            0.0 < vt.breaks.max_driving <= MAX_MINUTES and _duration(vt.breaks.duration)
         ):
             raise ValueError(f"VRP_BREAK_RULE_INVALID:{vt.id}")
-        if not _amount(vt.prior_driving):
+        if not _duration(vt.prior_driving):
             raise ValueError(f"VRP_PRIOR_DRIVING_INVALID:{vt.id}")
         if (vt.prior_driving > 0.0 or vt.break_taken) and vt.breaks is None:
             raise ValueError(f"VRP_PRIOR_DRIVING_NEEDS_A_BREAK_RULE:{vt.id}")
         if vt.breaks is not None and vt.breaks.split is not None:
             first, second = vt.breaks.split
+            # The part that resets the driving counter comes last and is the
+            # longer one (15 then 30): (30, 15) would let 15 minutes reset it.
             if not (
-                0.0 < first < INF
-                and 0.0 < second < INF
-                and first + second >= vt.breaks.duration - 1e-9
+                0.0 < first <= second <= MAX_MINUTES and first + second >= vt.breaks.duration - 1e-9
             ):
                 raise ValueError(f"VRP_BREAK_SPLIT_INVALID:{vt.id}")
         if vt.max_trips < 1 or (vt.max_trips > 1) != bool(vt.reload_nodes):
@@ -389,11 +474,11 @@ def _validate(inst: Instance) -> tuple[tuple[int, ...], tuple[int, ...]]:
             raise ValueError(f"VRP_REQUEST_WITHOUT_NODES:{req.id}")
         if len(req.demand) != dims or not all(_amount(q) for q in req.demand):
             raise ValueError(f"VRP_DEMAND_INVALID:{req.id}")
-        if req.max_ride is not None and (not req.is_pair or not _amount(req.max_ride)):
+        if req.max_ride is not None and (not req.is_pair or not _duration(req.max_ride)):
             raise ValueError(f"VRP_MAX_RIDE_NEEDS_A_PAIR:{req.id}")
         if req.penalty is not None and not _amount(req.penalty):
             raise ValueError(f"VRP_PENALTY_INVALID:{req.id}")
-        if not math.isfinite(req.release):
+        if not _minutes(req.release):
             raise ValueError(f"VRP_RELEASE_INVALID:{req.id}")
         for nid in req.nodes:
             if isinstance(nid, bool) or not isinstance(nid, int) or not 0 <= nid < n:
@@ -428,6 +513,10 @@ def add_reload_stops(inst: Instance, type_id: str, max_trips: int, reload_time: 
     depot = vt.start_depot
     n = inst.n_nodes
     extra = min(vt.count * (max_trips - 1), inst.n_requests)
+    if extra == 0:
+        # No unit or no order: a second trip has nothing to carry, and a type
+        # with a trip limit but no reload stop would not be a valid model.
+        return inst
     new_ids = tuple(range(n, n + extra))
     base = inst.nodes[depot]
     nodes = list(inst.nodes)

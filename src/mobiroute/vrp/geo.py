@@ -86,7 +86,13 @@ from mobiroute.vrp.model import (
     SpeedProfile,
     VehicleType,
     add_reload_stops,
+    has_code,
+    items_of,
+    refuse_unknown,
     require_count,
+    require_flag,
+    require_names,
+    require_number,
     require_whole,
 )
 
@@ -137,6 +143,20 @@ def clock(value: float) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
+def _finite(value: object, code: str, *, low: float = 0.0, strict: bool = False) -> float:
+    """A finite JSON number not below ``low`` (above it if ``strict``).
+
+    Zone limits, vehicle sizes, speeds and radii are geo-only data that the
+    model does not check again. ``NaN`` makes ``value > limit`` false, so a
+    40 t truck would pass a 3.5 t sign, and an infinite speed would make
+    every drive take no time.
+    """
+    number = require_number(value, code)
+    if not math.isfinite(number) or number < low or (strict and number == low):
+        raise ValueError(code)
+    return number
+
+
 def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Great-circle distance between ``(lat, lon)`` points in kilometres."""
     lat1, lon1 = map(math.radians, a)
@@ -152,10 +172,8 @@ def haversine_matrices(
     points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
 ) -> tuple[Matrix, Matrix]:
     """Offline matrices: great circle times ``detour``, at ``speed_kmh``."""
-    detour = float(profile.get("detour", 1.3))
-    speed = float(profile["speed_kmh"])
-    if speed <= 0 or detour < 1.0:
-        raise ValueError("GEO_PROFILE_INVALID")
+    detour = _finite(profile.get("detour", 1.3), "GEO_PROFILE_INVALID", low=1.0)
+    speed = _finite(profile["speed_kmh"], "GEO_PROFILE_INVALID", strict=True)
     km = tuple(tuple(detour * haversine_km(a, b) for b in points) for a in points)
     mins = tuple(tuple(d / speed * 60.0 for d in row) for row in km)
     return mins, km
@@ -188,7 +206,7 @@ def osrm_source(
         points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
     ) -> tuple[Matrix, Matrix]:
         n = len(points)
-        factor = float(profile.get("osrm_time_factor", 1.0))
+        factor = _finite(profile.get("osrm_time_factor", 1.0), "GEO_PROFILE_INVALID", strict=True)
         secs = [[0.0] * n for _ in range(n)]
         metres = [[0.0] * n for _ in range(n)]
         for i0 in range(0, n, block):
@@ -257,24 +275,35 @@ class Zone:
         zid = str(raw.get("id", ""))
         if not zid:
             raise ValueError("GEO_ZONE_INVALID:id")
-        polygon = tuple((float(a), float(b)) for a, b in raw.get("polygon", ()))
+        point = f"GEO_ZONE_INVALID:{zid}:polygon"
+        polygon = tuple(
+            (_finite(a, point, low=-180.0), _finite(b, point, low=-180.0))
+            for a, b in raw.get("polygon", ())
+        )
         center = raw.get("center")
         if (len(polygon) < 3) == (center is None):
             raise ValueError(f"GEO_ZONE_INVALID:{zid}:polygon_or_circle")
 
         def limit(key: str) -> float | None:
             value = raw.get(key)
-            return None if value is None else float(value)
+            return None if value is None else _finite(value, f"GEO_ZONE_INVALID:{zid}:{key}")
 
         return cls(
             id=zid,
             polygon=polygon,
-            center=None if center is None else (float(center[0]), float(center[1])),
-            radius_km=float(raw.get("radius_km", 0.0)),
+            center=None
+            if center is None
+            else (
+                _finite(center[0], f"GEO_ZONE_INVALID:{zid}:center", low=-180.0),
+                _finite(center[1], f"GEO_ZONE_INVALID:{zid}:center", low=-180.0),
+            ),
+            radius_km=_finite(raw.get("radius_km", 0.0), f"GEO_ZONE_INVALID:{zid}:radius_km"),
             max_gross_weight_t=limit("max_gross_weight_t"),
             max_axle_load_t=limit("max_axle_load_t"),
             max_height_m=limit("max_height_m"),
-            banned_types=frozenset(str(t) for t in raw.get("banned_types", ())),
+            banned_types=require_names(
+                raw.get("banned_types", []), f"GEO_ZONE_INVALID:{zid}:banned_types"
+            ),
         )
 
     def contains(self, lat: float, lon: float) -> bool:
@@ -303,7 +332,7 @@ class Zone:
             value = vt.get(key)
             if value is None:
                 raise ValueError(f"GEO_VEHICLE_ATTRIBUTE_MISSING:{type_id}:{key}:{self.id}")
-            if float(value) > limit:
+            if _finite(value, f"GEO_VEHICLE_ATTRIBUTE_INVALID:{type_id}:{key}") > limit:
                 return False
         return True
 
@@ -391,7 +420,102 @@ def _stop(raw: Mapping[str, Any], where: str) -> tuple[float, float, float, floa
         raise ValueError(f"GEO_COORDINATES_INVALID:{where}")
     lo = minutes(raw["from"]) if raw.get("from") else 0.0
     hi = minutes(raw["to"]) if raw.get("to") else math.inf
-    return lat, lon, lo, hi, float(raw.get("service_min", 0.0)), str(raw.get("name", ""))
+    service = require_number(raw.get("service_min", 0.0), f"GEO_STOP_INVALID:{where}")
+    return lat, lon, lo, hi, service, str(raw.get("name", ""))
+
+
+_FIELDS = {
+    "document": frozenset(
+        {
+            "format",
+            "name",
+            "currency",
+            "dimensions",
+            "depots",
+            "orders",
+            "zones",
+            "vehicle_types",
+            "profiles",
+            "traffic",
+            "time_cost",
+        }
+    ),
+    "depot": frozenset({"id", "lat", "lon", "open", "close", "load_min", "name"}),
+    "order": frozenset({"id", "pickup", "delivery", "demand", "skills", "penalty", "max_ride_min"}),
+    "stop": frozenset({"lat", "lon", "from", "to", "service_min", "name"}),
+    "zone": frozenset(
+        {
+            "id",
+            "polygon",
+            "center",
+            "radius_km",
+            "max_gross_weight_t",
+            "max_axle_load_t",
+            "max_height_m",
+            "banned_types",
+        }
+    ),
+    "vehicle_type": frozenset(
+        {
+            "id",
+            "count",
+            "capacity",
+            "gross_weight_t",
+            "axle_load_t",
+            "height_m",
+            "depot",
+            "end_depot",
+            "shift",
+            "max_duration_min",
+            "fixed_cost",
+            "cost_per_km",
+            "cost_per_hour",
+            "skills",
+            "profile",
+            "hired",
+            "rests",
+            "trips",
+        }
+    ),
+    "rests": frozenset({"max_driving_min", "duration_min", "split_min"}),
+    "trips": frozenset({"max", "reload_min"}),
+    "profile": frozenset({"speed_kmh", "detour", "osrm_time_factor", "valhalla"}),
+    # ``options`` goes to the Valhalla server as it is: its keys are Valhalla's.
+    "valhalla": frozenset({"costing", "options"}),
+    "traffic": frozenset({"starts", "factors"}),
+}
+
+
+def _check_fields(data: Mapping[str, Any]) -> None:
+    """``GEO_UNKNOWN_FIELD:<path>`` for a key the format does not define.
+
+    ``rest`` for ``rests`` would otherwise load the day without the rest rule.
+    """
+    code = "GEO_UNKNOWN_FIELD"
+    refuse_unknown(data, _FIELDS["document"], code, "")
+    for label, dep in items_of(data.get("depots")):
+        refuse_unknown(dep, _FIELDS["depot"], code, f"depots.{label}")
+    for label, order in items_of(data.get("orders")):
+        refuse_unknown(order, _FIELDS["order"], code, f"orders.{label}")
+        if isinstance(order, Mapping):
+            for role in ("pickup", "delivery"):
+                refuse_unknown(order.get(role), _FIELDS["stop"], code, f"orders.{label}.{role}")
+    for label, zone in items_of(data.get("zones")):
+        refuse_unknown(zone, _FIELDS["zone"], code, f"zones.{label}")
+    for label, vt in items_of(data.get("vehicle_types")):
+        refuse_unknown(vt, _FIELDS["vehicle_type"], code, f"vehicle_types.{label}")
+        if isinstance(vt, Mapping):
+            for part in ("rests", "trips"):
+                refuse_unknown(vt.get(part), _FIELDS[part], code, f"vehicle_types.{label}.{part}")
+    profiles = data.get("profiles")
+    if isinstance(profiles, Mapping):
+        for name, prof in profiles.items():
+            refuse_unknown(prof, _FIELDS["profile"], code, f"profiles.{name}")
+            if isinstance(prof, Mapping):
+                refuse_unknown(
+                    prof.get("valhalla"), _FIELDS["valhalla"], code, f"profiles.{name}.valhalla"
+                )
+    refuse_unknown(data.get("traffic"), _FIELDS["traffic"], code, "traffic")
 
 
 def build(
@@ -403,16 +527,22 @@ def build(
 
     Every malformed document ends in a ``ValueError`` whose message starts
     with a code: a missing field is ``GEO_FIELD_MISSING:<name>``, a field of
-    the wrong shape ``GEO_FIELD_INVALID:<detail>``; the model's own checks
-    follow (``VRP_...``).
+    the wrong shape ``GEO_FIELD_INVALID:<detail>``, a key the format does
+    not define ``GEO_UNKNOWN_FIELD:<path>``; the model's own checks follow
+    (``VRP_...``).
     """
     if not isinstance(data, Mapping) or data.get("format") != FORMAT:
         raise ValueError("GEO_FORMAT")
     try:
+        _check_fields(data)
         return _build(data, source)
     except KeyError as exc:
         raise ValueError(f"GEO_FIELD_MISSING:{exc.args[0]}") from exc
-    except (TypeError, IndexError, AttributeError, OverflowError) as exc:
+    except (TypeError, IndexError, AttributeError, OverflowError, ZeroDivisionError) as exc:
+        raise ValueError(f"GEO_FIELD_INVALID:{exc}") from exc
+    except ValueError as exc:
+        if has_code(exc):
+            raise
         raise ValueError(f"GEO_FIELD_INVALID:{exc}") from exc
 
 
@@ -434,7 +564,7 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
         open_at = minutes(dep["open"]) if dep.get("open") else 0.0
         close_at = minutes(dep["close"]) if dep.get("close") else math.inf
         # Loading before the first departure counts in the shift and the windows.
-        load_min = float(dep.get("load_min", 0.0))
+        load_min = require_number(dep.get("load_min", 0.0), f"GEO_FIELD_INVALID:{did}.load_min")
         raw_nodes.append((open_at, close_at, load_min, name or did))
     requests: list[Request] = []
     seen: set[str] = set()
@@ -454,7 +584,10 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
             points.append((lat, lon))
             places.append(Place(lat, lon, name or f"{oid} {role}", oid, role))
             raw_nodes.append((lo, hi, svc, name))
-        demand = tuple(float(q) for q in order.get("demand", (0.0,) * len(dims)))
+        demand = tuple(
+            require_number(q, f"GEO_FIELD_INVALID:{oid}.demand")
+            for q in order.get("demand", (0.0,) * len(dims))
+        )
         if len(demand) != len(dims):
             raise ValueError(f"GEO_DEMAND_DIMENSIONS:{oid}")
         ride = order.get("max_ride_min")
@@ -465,11 +598,16 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
                 ids["pickup"],
                 ids["delivery"],
                 demand,
-                frozenset(order.get("skills", ())) | in_zones,
-                None if ride is None else float(ride),
-                None if penalty is None else float(penalty),
+                require_names(order.get("skills", []), f"GEO_FIELD_INVALID:{oid}.skills")
+                | in_zones,
+                None if ride is None else require_number(ride, f"GEO_FIELD_INVALID:{oid}.ride"),
+                None
+                if penalty is None
+                else require_number(penalty, f"GEO_FIELD_INVALID:{oid}.penalty"),
             )
         )
+    if not points:
+        raise ValueError("GEO_NO_PLACES")
     # Plane coordinates for maps: equirectangular around the mean latitude.
     lat0 = math.radians(sum(p[0] for p in points) / len(points))
     lon_ref = min(p[1] for p in points)
@@ -492,7 +630,7 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
         if traffic is None
         else SpeedProfile(
             tuple(minutes(x) for x in traffic["starts"]),
-            tuple(float(f) for f in traffic["factors"]),
+            tuple(require_number(f, "GEO_FIELD_INVALID:traffic") for f in traffic["factors"]),
         )
     )
     profiles: dict[str, Profile] = {}
@@ -511,40 +649,44 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
             raise ValueError(f"GEO_UNKNOWN_DEPOT:{vid}")
         shift = vt.get("shift", ["00:00", "24:00"])
         rests = vt.get("rests")
+
+        def num(value: object, field: str, vid: str = vid) -> float:
+            return require_number(value, f"GEO_FIELD_INVALID:{vid}.{field}")
+
         types.append(
             VehicleType(
                 id=vid,
-                capacity=tuple(float(q) for q in vt["capacity"]),
+                capacity=tuple(num(q, "capacity") for q in vt["capacity"]),
                 count=require_count(vt.get("count", 1), vid),
                 start_depot=start,
                 end_depot=end,
                 shift_start=minutes(shift[0]),
                 shift_end=minutes(shift[1]),
-                fixed_cost=float(vt.get("fixed_cost", 0.0)),
-                cost_per_distance=float(vt.get("cost_per_km", 1.0)),
-                cost_per_time=float(vt.get("cost_per_hour", 0.0)) / 60.0,
+                fixed_cost=num(vt.get("fixed_cost", 0.0), "fixed_cost"),
+                cost_per_distance=num(vt.get("cost_per_km", 1.0), "cost_per_km"),
+                cost_per_time=num(vt.get("cost_per_hour", 0.0), "cost_per_hour") / 60.0,
                 max_duration=None
                 if vt.get("max_duration_min") is None
-                else float(vt["max_duration_min"]),
-                skills=frozenset(vt.get("skills", ()))
+                else num(vt["max_duration_min"], "max_duration_min"),
+                skills=require_names(vt.get("skills", []), f"GEO_FIELD_INVALID:{vid}.skills")
                 | {z.skill for z in zones if z.admits(vid, vt)},
                 profile=str(vt.get("profile", next(iter(profiles)))),
-                hired=bool(vt.get("hired", False)),
+                hired=require_flag(vt.get("hired", False), f"GEO_FIELD_INVALID:{vid}.hired"),
                 breaks=None
                 if rests is None
                 else BreakRule(
-                    float(rests["max_driving_min"]),
-                    float(rests["duration_min"]),
+                    num(rests["max_driving_min"], "rests"),
+                    num(rests["duration_min"], "rests"),
                     None
                     if rests.get("split_min") is None
-                    else (float(rests["split_min"][0]), float(rests["split_min"][1])),
+                    else (num(rests["split_min"][0], "rests"), num(rests["split_min"][1], "rests")),
                 ),
             )
         )
         if vt.get("trips"):
             max_trips = require_whole(vt["trips"]["max"], f"VRP_TRIPS_INVALID:{vid}", minimum=1)
             if max_trips > 1:
-                trips.append((vid, max_trips, float(vt["trips"].get("reload_min", 0))))
+                trips.append((vid, max_trips, num(vt["trips"].get("reload_min", 0), "trips")))
     inst = Instance(
         name=str(data.get("name", "geo")),
         nodes=nodes,

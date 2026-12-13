@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
-from mobiroute.vrp.model import Instance
+from mobiroute.vrp.model import Instance, require_whole
 
 #: Penalty for an unserved request that must be served (``penalty is None``).
 MUST_SERVE_PENALTY = 1e9
@@ -65,6 +65,43 @@ class Solution:
         routes: Iterable[tuple[int, Sequence[int]]], unassigned: Iterable[int] = ()
     ) -> Solution:
         return Solution([Route(t, list(nodes)) for t, nodes in routes], set(unassigned))
+
+    @staticmethod
+    def from_json(text: str, inst: Instance) -> Solution:
+        """A plan in the shape :meth:`to_json` writes, from this engine or any other.
+
+        Vehicle types and orders are named by their ids, stops by node
+        indices of ``inst``. A file that is not such a plan raises
+        ``ValueError`` with a code. A plan that breaks a rule (an unknown
+        stop, an order served twice, a missing delivery) is read as it is:
+        judging it is the verifier's job, not the reader's.
+        """
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            raise ValueError("PLAN_JSON_INVALID") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("routes"), list):
+            raise ValueError("PLAN_ROUTES_MISSING")
+        types = {vt.id: k for k, vt in enumerate(inst.vehicle_types)}
+        orders = {req.id: k for k, req in enumerate(inst.requests)}
+        routes: list[Route] = []
+        for item in data["routes"]:
+            if not isinstance(item, dict) or not isinstance(item.get("nodes"), list):
+                raise ValueError("PLAN_ROUTE_INVALID")
+            type_id = item.get("vehicle_type")
+            if not isinstance(type_id, str) or type_id not in types:
+                raise ValueError(f"PLAN_UNKNOWN_VEHICLE_TYPE:{type_id}")
+            nodes = [require_whole(n, "PLAN_NODE_INVALID") for n in item["nodes"]]
+            routes.append(Route(types[type_id], nodes))
+        left = data.get("unassigned", [])
+        if not isinstance(left, list):
+            raise ValueError("PLAN_UNASSIGNED_INVALID")
+        unassigned: set[int] = set()
+        for order in left:
+            if not isinstance(order, str) or order not in orders:
+                raise ValueError(f"PLAN_UNKNOWN_ORDER:{order}")
+            unassigned.add(orders[order])
+        return Solution(routes, unassigned)
 
 
 @dataclass(frozen=True, slots=True)

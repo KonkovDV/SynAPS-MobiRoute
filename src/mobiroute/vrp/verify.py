@@ -53,7 +53,8 @@ class Verdict:
         elif self.feasible:
             state = "feasible, INCOMPLETE"
         else:
-            state = f"INFEASIBLE ({len(self.violations)} violations)"
+            n = len(self.violations)
+            state = f"INFEASIBLE ({n} violation{'' if n == 1 else 's'})"
         return (
             f"{state}; served {len(self.served)}/{len(self.served) + len(self.unassigned)}; "
             f"vehicles {self.cost.vehicles}; distance {self.cost.distance:.2f}; "

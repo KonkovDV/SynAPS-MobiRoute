@@ -25,7 +25,13 @@ from mobiroute.vrp.model import (
     SpeedProfile,
     VehicleType,
     euclidean_matrix,
+    has_code,
+    items_of,
+    refuse_unknown,
     require_count,
+    require_flag,
+    require_names,
+    require_number,
     require_whole,
     single_profile,
 )
@@ -36,6 +42,17 @@ HIERARCHICAL_PENALTY = 1e5
 
 def _numbers(line: str) -> list[float]:
     return [float(tok) for tok in line.split()]
+
+
+def _whole_number(value: float | str, code: str) -> int:
+    """A count or an id in a text format: ``2.7`` is an error, not 2."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(code) from exc
+    if not number.is_integer() or number < 0:
+        raise ValueError(code)
+    return int(number)
 
 
 def parse_solomon(text: str, *, name: str | None = None) -> Instance:
@@ -72,7 +89,7 @@ def parse_solomon(text: str, *, name: str | None = None) -> Instance:
     vtype = VehicleType(
         id="vehicle",
         capacity=(fleet[1],),
-        count=int(fleet[0]),
+        count=_whole_number(fleet[0], "SOLOMON_FLEET_INVALID"),
         shift_start=nodes[0].earliest,
         shift_end=nodes[0].latest,
     )
@@ -120,7 +137,7 @@ def parse_lilim(text: str, *, name: str) -> Instance:
     vtype = VehicleType(
         id="vehicle",
         capacity=(head[1],),
-        count=int(head[0]),
+        count=_whole_number(head[0], "LILIM_FLEET_INVALID"),
         shift_start=nodes[0].earliest,
         shift_end=nodes[0].latest,
     )
@@ -283,23 +300,40 @@ def parse_vrplib(text: str, *, name: str | None = None, rounding: str = "exact")
         sections[current].append(_numbers(line))
     if head.get("EDGE_WEIGHT_TYPE", "EUC_2D") != "EUC_2D":
         raise ValueError("VRPLIB_ONLY_EUC_2D")
+
+    def node_id(value: float) -> int:
+        return _whole_number(value, "VRPLIB_NODE_ID_INVALID")
+
     try:
         coords = sections["NODE_COORD_SECTION"]
-        demands = {int(row[0]): row[1] for row in sections["DEMAND_SECTION"]}
-        depots = [int(row[0]) for row in sections["DEPOT_SECTION"] if row[0] > 0]
+        demands = {node_id(row[0]): row[1] for row in sections["DEMAND_SECTION"]}
+        depots = [node_id(row[0]) for row in sections["DEPOT_SECTION"] if row[0] > 0]
         capacity = float(head["CAPACITY"])
+        default_service = float(head.get("SERVICE_TIME", 0.0))
     except (KeyError, IndexError) as exc:
         raise ValueError(f"VRPLIB_MISSING:{exc}") from exc
-    if depots != [int(coords[0][0])] or len(coords) != int(head.get("DIMENSION", len(coords))):
+    except ValueError as exc:
+        if str(exc).startswith("VRPLIB_"):
+            raise
+        raise ValueError("VRPLIB_NUMBER_INVALID") from exc
+    size = _whole_number(head.get("DIMENSION", len(coords)), "VRPLIB_DIMENSION_INVALID")
+    if not coords or depots != [node_id(coords[0][0])] or len(coords) != size:
         raise ValueError("VRPLIB_ONE_DEPOT_FIRST")
-    windows = {int(row[0]): (row[1], row[2]) for row in sections.get("TIME_WINDOW_SECTION", [])}
-    services = {int(row[0]): row[1] for row in sections.get("SERVICE_TIME_SECTION", [])}
-    default_service = float(head.get("SERVICE_TIME", 0.0))
+    try:
+        windows = {
+            node_id(row[0]): (row[1], row[2]) for row in sections.get("TIME_WINDOW_SECTION", [])
+        }
+        services = {node_id(row[0]): row[1] for row in sections.get("SERVICE_TIME_SECTION", [])}
+    except IndexError as exc:
+        raise ValueError("VRPLIB_ROW_INVALID") from exc
+    missing = [node_id(row[0]) for row in coords[1:] if node_id(row[0]) not in demands]
+    if missing:
+        raise ValueError(f"VRPLIB_DEMAND_MISSING:{missing[0]}")
     nodes: list[Node] = []
     points: list[tuple[float, float]] = []
     for k, (nid, x, y) in enumerate(row[:3] for row in coords):
-        lo, hi = windows.get(int(nid), (0.0, math.inf))
-        service = 0.0 if k == 0 else services.get(int(nid), default_service)
+        lo, hi = windows.get(node_id(nid), (0.0, math.inf))
+        service = 0.0 if k == 0 else services.get(node_id(nid), default_service)
         nodes.append(Node(k, lo, hi, service, x, y, name=str(k) if k else "depot"))
         points.append((x, y))
     exact = euclidean_matrix(points)
@@ -310,9 +344,9 @@ def parse_vrplib(text: str, *, name: str | None = None, rounding: str = "exact")
     else:
         matrix = exact
     requests = tuple(
-        Request(str(k), None, k, (demands[int(coords[k][0])],)) for k in range(1, len(coords))
+        Request(str(k), None, k, (demands[node_id(coords[k][0])],)) for k in range(1, len(coords))
     )
-    fleet = int(head.get("VEHICLES", len(requests)))
+    fleet = _whole_number(head.get("VEHICLES", len(requests)), "VRPLIB_VEHICLES_INVALID")
     vtype = VehicleType(
         id="vehicle",
         capacity=(capacity,),
@@ -436,8 +470,78 @@ def instance_to_dict(inst: Instance) -> dict[str, Any]:
     }
 
 
-def _inf(value: float | None) -> float:
-    return INF if value is None else float(value)
+def _inf(value: object) -> float:
+    """A bound written as ``null`` for "no limit", else a number."""
+    return INF if value is None else require_number(value, "VRP_JSON_FIELD_INVALID:bound")
+
+
+_FIELDS = {
+    "document": frozenset(
+        {
+            "format",
+            "name",
+            "source",
+            "dimensions",
+            "vehicle_penalty",
+            "time_cost",
+            "nodes",
+            "requests",
+            "vehicle_types",
+            "profiles",
+        }
+    ),
+    "node": frozenset({"id", "name", "x", "y", "earliest", "latest", "service"}),
+    "request": frozenset(
+        {"id", "pickup", "delivery", "demand", "skills", "max_ride", "penalty", "release"}
+    ),
+    "vehicle_type": frozenset(
+        {
+            "id",
+            "capacity",
+            "count",
+            "start_depot",
+            "end_depot",
+            "shift_start",
+            "shift_end",
+            "fixed_cost",
+            "cost_per_distance",
+            "cost_per_time",
+            "max_duration",
+            "skills",
+            "profile",
+            "hired",
+            "breaks",
+            "prior_driving",
+            "break_taken",
+            "reload_nodes",
+            "max_trips",
+        }
+    ),
+    "breaks": frozenset({"max_driving", "duration", "split"}),
+    "profile": frozenset({"time", "distance", "speed"}),
+    "speed": frozenset({"starts", "factors"}),
+}
+
+
+def _check_fields(data: Mapping[str, Any]) -> None:
+    """``VRP_JSON_UNKNOWN_FIELD:<path>`` for a key the format does not define."""
+    code = "VRP_JSON_UNKNOWN_FIELD"
+    refuse_unknown(data, _FIELDS["document"], code, "")
+    for list_name, kind in (("nodes", "node"), ("requests", "request")):
+        for label, item in items_of(data.get(list_name)):
+            refuse_unknown(item, _FIELDS[kind], code, f"{list_name}.{label}")
+    for label, vt in items_of(data.get("vehicle_types")):
+        refuse_unknown(vt, _FIELDS["vehicle_type"], code, f"vehicle_types.{label}")
+        if isinstance(vt, Mapping):
+            refuse_unknown(
+                vt.get("breaks"), _FIELDS["breaks"], code, f"vehicle_types.{label}.breaks"
+            )
+    profiles = data.get("profiles")
+    if isinstance(profiles, Mapping):
+        for name, prof in profiles.items():
+            refuse_unknown(prof, _FIELDS["profile"], code, f"profiles.{name}")
+            if isinstance(prof, Mapping):
+                refuse_unknown(prof.get("speed"), _FIELDS["speed"], code, f"profiles.{name}.speed")
 
 
 def instance_from_dict(data: Mapping[str, Any]) -> Instance:
@@ -446,15 +550,21 @@ def instance_from_dict(data: Mapping[str, Any]) -> Instance:
     Every malformed document ends in a ``ValueError`` with a code, as in
     :func:`mobiroute.vrp.geo.build`: a missing field is
     ``VRP_JSON_FIELD_MISSING:<name>``, a field of the wrong shape or type
-    ``VRP_JSON_FIELD_INVALID:<detail>``; the model's own checks follow.
+    ``VRP_JSON_FIELD_INVALID:<detail>``, a key the format does not define
+    ``VRP_JSON_UNKNOWN_FIELD:<path>``; the model's own checks follow.
     """
     if not isinstance(data, Mapping) or data.get("format") != "mobiroute.vrp.v1":
         raise ValueError("VRP_JSON_FORMAT")
     try:
+        _check_fields(data)
         return _instance_from_dict(data)
     except KeyError as exc:
         raise ValueError(f"VRP_JSON_FIELD_MISSING:{exc.args[0]}") from exc
     except (TypeError, IndexError, AttributeError, OverflowError) as exc:
+        raise ValueError(f"VRP_JSON_FIELD_INVALID:{exc}") from exc
+    except ValueError as exc:
+        if has_code(exc):
+            raise
         raise ValueError(f"VRP_JSON_FIELD_INVALID:{exc}") from exc
 
 
@@ -479,24 +589,28 @@ def _optional_number(value: Any) -> float | None:
     return float(value)
 
 
-def _names(values: Any) -> frozenset[str]:
-    """Skills: a list of strings (a bare string would split into letters)."""
-    if isinstance(values, str | bytes) or not isinstance(values, list | tuple):
-        raise TypeError(f"skills {values!r}")
-    return frozenset(str(v) for v in values)
+def _num(value: Any, field: str) -> float:
+    """A JSON number; ``true`` and ``"6"`` are refused (``float()`` takes both)."""
+    return require_number(value, f"VRP_JSON_FIELD_INVALID:{field}")
+
+
+def _pair(value: Any, field: str) -> tuple[float, float]:
+    if isinstance(value, str | bytes) or not isinstance(value, list | tuple) or len(value) != 2:
+        raise ValueError(f"VRP_JSON_FIELD_INVALID:{field}")
+    return _num(value[0], field), _num(value[1], field)
 
 
 def _instance_from_dict(data: Mapping[str, Any]) -> Instance:
     profiles = {
         name: Profile(
             name,
-            tuple(tuple(float(v) for v in row) for row in p["time"]),
-            tuple(tuple(float(v) for v in row) for row in p["distance"]),
+            tuple(tuple(_num(v, f"{name}.time") for v in row) for row in p["time"]),
+            tuple(tuple(_num(v, f"{name}.distance") for v in row) for row in p["distance"]),
             None
             if p.get("speed") is None
             else SpeedProfile(
-                tuple(float(x) for x in p["speed"]["starts"]),
-                tuple(float(x) for x in p["speed"]["factors"]),
+                tuple(_num(x, "speed.starts") for x in p["speed"]["starts"]),
+                tuple(_num(x, "speed.factors") for x in p["speed"]["factors"]),
             ),
         )
         for name, p in data["profiles"].items()
@@ -505,16 +619,16 @@ def _instance_from_dict(data: Mapping[str, Any]) -> Instance:
         name=str(data["name"]),
         source=str(data.get("source", "")),
         dimensions=tuple(str(d) for d in data["dimensions"]),
-        vehicle_penalty=float(data.get("vehicle_penalty", 0.0)),
+        vehicle_penalty=_num(data.get("vehicle_penalty", 0.0), "vehicle_penalty"),
         time_cost=str(data.get("time_cost", "operating")),
         nodes=tuple(
             Node(
                 require_whole(nd["id"], "VRP_JSON_FIELD_INVALID:nodes.id"),
-                float(nd["earliest"]),
+                _num(nd["earliest"], "nodes.earliest"),
                 _inf(nd["latest"]),
-                float(nd["service"]),
-                float(nd.get("x", 0.0)),
-                float(nd.get("y", 0.0)),
+                _num(nd["service"], "nodes.service"),
+                _num(nd.get("x", 0.0), "nodes.x"),
+                _num(nd.get("y", 0.0), "nodes.y"),
                 str(nd.get("name", "")),
             )
             for nd in data["nodes"]
@@ -524,18 +638,18 @@ def _instance_from_dict(data: Mapping[str, Any]) -> Instance:
                 str(r["id"]),
                 _node_index(r["pickup"], "pickup"),
                 _node_index(r["delivery"], "delivery"),
-                tuple(float(q) for q in r["demand"]),
-                _names(r.get("skills", ())),
+                tuple(_num(q, "requests.demand") for q in r["demand"]),
+                require_names(r.get("skills", []), "VRP_JSON_FIELD_INVALID:requests.skills"),
                 _optional_number(r.get("max_ride")),
                 _optional_number(r.get("penalty")),
-                float(r.get("release", 0.0)),
+                _num(r.get("release", 0.0), "requests.release"),
             )
             for r in data["requests"]
         ),
         vehicle_types=tuple(
             VehicleType(
                 id=str(vt["id"]),
-                capacity=tuple(float(c) for c in vt["capacity"]),
+                capacity=tuple(_num(c, "vehicle_types.capacity") for c in vt["capacity"]),
                 count=require_count(vt["count"], str(vt.get("id", "?"))),
                 start_depot=require_whole(
                     vt["start_depot"], f"VRP_JSON_FIELD_INVALID:{vt.get('id', '?')}.start_depot"
@@ -543,26 +657,30 @@ def _instance_from_dict(data: Mapping[str, Any]) -> Instance:
                 end_depot=require_whole(
                     vt["end_depot"], f"VRP_JSON_FIELD_INVALID:{vt.get('id', '?')}.end_depot"
                 ),
-                shift_start=float(vt["shift_start"]),
+                shift_start=_num(vt["shift_start"], "vehicle_types.shift_start"),
                 shift_end=_inf(vt["shift_end"]),
-                fixed_cost=float(vt["fixed_cost"]),
-                cost_per_distance=float(vt["cost_per_distance"]),
-                cost_per_time=float(vt["cost_per_time"]),
+                fixed_cost=_num(vt["fixed_cost"], "vehicle_types.fixed_cost"),
+                cost_per_distance=_num(vt["cost_per_distance"], "vehicle_types.cost_per_distance"),
+                cost_per_time=_num(vt["cost_per_time"], "vehicle_types.cost_per_time"),
                 max_duration=_optional_number(vt.get("max_duration")),
-                skills=_names(vt.get("skills", ())),
+                skills=require_names(
+                    vt.get("skills", []), "VRP_JSON_FIELD_INVALID:vehicle_types.skills"
+                ),
                 profile=str(vt.get("profile", "default")),
-                hired=bool(vt.get("hired", False)),
+                hired=require_flag(vt.get("hired", False), "VRP_JSON_FIELD_INVALID:hired"),
                 breaks=None
                 if vt.get("breaks") is None
                 else BreakRule(
-                    float(vt["breaks"]["max_driving"]),
-                    float(vt["breaks"]["duration"]),
+                    _num(vt["breaks"]["max_driving"], "breaks.max_driving"),
+                    _num(vt["breaks"]["duration"], "breaks.duration"),
                     None
                     if vt["breaks"].get("split") is None
-                    else (float(vt["breaks"]["split"][0]), float(vt["breaks"]["split"][1])),
+                    else _pair(vt["breaks"]["split"], "breaks.split"),
                 ),
-                prior_driving=float(vt.get("prior_driving", 0.0)),
-                break_taken=bool(vt.get("break_taken", False)),
+                prior_driving=_num(vt.get("prior_driving", 0.0), "prior_driving"),
+                break_taken=require_flag(
+                    vt.get("break_taken", False), "VRP_JSON_FIELD_INVALID:break_taken"
+                ),
                 reload_nodes=_whole_list(
                     vt.get("reload_nodes", []),
                     f"VRP_JSON_FIELD_INVALID:{vt.get('id', '?')}.reload_nodes",

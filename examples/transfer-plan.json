@@ -1,0 +1,13 @@
+{
+  "instance": "transfer",
+  "routes": [
+    {
+      "vehicle_type": "truck",
+      "nodes": [
+        1,
+        2
+      ]
+    }
+  ],
+  "unassigned": []
+}

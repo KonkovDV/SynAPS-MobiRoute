@@ -334,20 +334,19 @@ def route_timing(inst: Instance, vehicle_type: int, nodes: Sequence[int]) -> Rou
     if accounted > 2 * rule.max_driving + TIME_EPS:
         short = Infeasibility(round(accounted - 2 * rule.max_driving, 6), ("DRIVING",))
         return RouteTiming(False, (), (), math.inf, short, None, driving)
-    admissible: list[int] = []
-    done = vt.prior_driving
-    for k, leg in enumerate(legs):
-        before, after = done, done + leg
-        done = after
-        if any(
-            accounted - rule.max_driving - TIME_EPS <= x <= rule.max_driving + TIME_EPS
-            for x in (before, after)
-        ):
-            admissible.append(k)
-    if not admissible:  # no gap splits the driving (a single leg longer than the limit)
-        excess = max(legs) - rule.max_driving
-        if vt.prior_driving > TIME_EPS:
-            excess = max(excess, vt.prior_driving - rule.max_driving)
+    # Driving done at each place a rest can go: before and after every leg.
+    cuts = [vt.prior_driving]
+    for leg in legs:
+        cuts.append(cuts[-1] + leg)
+    lo, hi = accounted - rule.max_driving - TIME_EPS, rule.max_driving + TIME_EPS
+    admissible = [k for k in range(len(legs)) if lo <= cuts[k] <= hi or lo <= cuts[k + 1] <= hi]
+    if not admissible:
+        # No cut leaves both stints within the limit: one leg is longer than
+        # the limit, or the legs step over [accounted - D, D] (200, 200 and
+        # 140 minutes with D = 270). The deficit is the best cut's: the longer
+        # stint it leaves, minus D. It is positive, since a cut within the
+        # limit on both sides would be admissible.
+        excess = min(max(x, accounted - x) for x in cuts) - rule.max_driving
         short = Infeasibility(round(excess, 6), ("DRIVING",))
         return RouteTiming(False, (), (), math.inf, short, None, driving)
     places: list[tuple[int, int | None]] = [(k, None) for k in admissible]
@@ -384,34 +383,112 @@ def route_timing(inst: Instance, vehicle_type: int, nodes: Sequence[int]) -> Rou
     return closest
 
 
-def describe(inst: Instance, labels: Sequence[str], *, lang: str = "en") -> list[str]:
-    """Plain-language reading of certificate labels (Russian or English)."""
+def _minutes(value: float, ru: bool) -> str:
+    text = f"{round(value, 1):g}"
+    return text.replace(".", ",") if ru else text
+
+
+def _when(value: float, clock: bool, ru: bool) -> str:
+    """A window bound: ``HH:MM`` on a day in minutes from midnight, else the number."""
+    if clock and math.isfinite(value):
+        hours, minutes = divmod(round(value), 60)
+        return f"{hours:02d}:{minutes:02d}"
+    return _minutes(value, ru)
+
+
+def describe(
+    inst: Instance,
+    labels: Sequence[str],
+    *,
+    lang: str = "en",
+    vehicle_type: int | None = None,
+    clock: bool = False,
+) -> list[str]:
+    """Plain-language reading of certificate labels (Russian or English).
+
+    With ``vehicle_type`` the lines carry the minutes of the route's own
+    profile and rules: service and drive of each leg, the ride limit, the
+    shift cap, the driving limit. ``clock`` prints window bounds as ``HH:MM``
+    for days counted in minutes from midnight (geo input, generated days).
+    A label this function does not know is returned as it is, never guessed.
+    """
     ru = lang == "ru"
+    vt = None if vehicle_type is None else inst.vehicle_types[vehicle_type]
     out: list[str] = []
     for label in labels:
         kind, _, ref = label.partition(":")
         if kind in {"LATEST", "EARLIEST"}:
-            node = inst.nodes[int(ref)]
+            index = int(ref)
+            node = inst.nodes[index]
             name = node.name or f"#{node.id}"
+            # The shift bounds the depots' windows, as in route_arcs.
             if kind == "LATEST":
-                out.append(
-                    f"{name}: начало не позже {node.latest:g}"
-                    if ru
-                    else f"{name} must start by {node.latest:g}"
-                )
+                bound = node.latest
+                if vt is not None and index in (vt.start_depot, vt.end_depot):
+                    bound = min(bound, vt.shift_end)
+                at = _when(bound, clock, ru)
+                out.append(f"{name}: начало не позже {at}" if ru else f"{name} must start by {at}")
             else:
+                bound = node.earliest
+                if vt is not None and index == vt.start_depot:
+                    bound = max(bound, vt.shift_start)
+                at = _when(bound, clock, ru)
                 out.append(
-                    f"{name}: начало не раньше {node.earliest:g}"
-                    if ru
-                    else f"{name} cannot start before {node.earliest:g}"
+                    f"{name}: начало не раньше {at}" if ru else f"{name} cannot start before {at}"
                 )
-        elif kind == "TRAVEL":
+        elif kind in {"TRAVEL", "TRAVEL+REST"}:
             a, b = (int(x) for x in ref.split("->"))
             na = inst.nodes[a].name or f"#{a}"
             nb = inst.nodes[b].name or f"#{b}"
-            out.append(f"{na} -> {nb}: переезд и обслуживание" if ru else f"{na} -> {nb}: travel")
+            rest = kind == "TRAVEL+REST"
+            if vt is None:
+                what = "обслуживание и переезд" if ru else "service and drive"
+            else:
+                service = _minutes(inst.nodes[a].service, ru)
+                drive = _minutes(inst.profiles[vt.profile].time[a][b], ru)
+                what = (
+                    f"обслуживание {service} мин, переезд {drive} мин"
+                    if ru
+                    else f"{service} min service, {drive} min drive"
+                )
+            if rest:
+                what += ", перерыв водителя" if ru else ", driver's break"
+            out.append(f"{na} → {nb}: {what}")
         elif kind == "RIDE":
-            out.append(f"заявка {ref}: лимит времени в пути" if ru else f"order {ref}: ride limit")
+            req = next((q for q in inst.requests if q.id == ref), None)
+            limit = "" if req is None or req.max_ride is None else _minutes(req.max_ride, ru)
+            if ru:
+                tail = f" {limit} мин" if limit else ""
+                out.append(f"заявка {ref}: лимит времени в пути{tail}")
+            else:
+                tail = f" {limit} min" if limit else ""
+                out.append(f"order {ref}: ride limit{tail}")
+        elif kind == "DURATION":
+            cap = "" if vt is None or vt.max_duration is None else _minutes(vt.max_duration, ru)
+            if ru:
+                out.append("лимит длительности смены" + (f" {cap} мин" if cap else ""))
+            else:
+                out.append("shift length limit" + (f" {cap} min" if cap else ""))
+        elif kind == "DRIVING":
+            rule = None if vt is None else vt.breaks
+            if rule is None:
+                out.append("лимит времени за рулём" if ru else "driving time limit")
+            else:
+                stint = _minutes(rule.max_driving, ru)
+                daily = _minutes(2 * rule.max_driving, ru)
+                out.append(
+                    f"за рулём не больше {stint} мин подряд и {daily} мин в сутки, "
+                    "один перерыв на маршрут"
+                    if ru
+                    else f"at most {stint} min of driving in a row and {daily} min a day, "
+                    "one break per route"
+                )
+        elif kind == "TRAFFIC":
+            out.append(
+                "скорость по часам суток (пробки)" if ru else "speed by time of day (traffic)"
+            )
+        elif kind == "DEPARTURE":
+            out.append("время выезда" if ru else "departure time")
         else:
-            out.append("лимит длительности смены" if ru else "shift length limit")
+            out.append(label)
     return out
