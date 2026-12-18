@@ -11,11 +11,12 @@ export function initPrices(ctx) {
   ctx.near(ctx.$("prices"), () => ctx.load("data/prices.json").then((d) => prices(ctx, d)).catch((e) => console.error(e)));
 }
 
-function prices({ $, tr, lang, svgEl, rerender }, data) {
+function prices({ $, tr, lang, svgEl, rerender, legible, place, unit }, data) {
   const orders = data.orders;
+  // Grouped thousands keep their no-break space: a price never splits over two lines.
   const num = (v, digits = 0) =>
-    v.toLocaleString(lang() === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: digits }).replace(/ /g, " ");
-  const money = (v) => `${num(v)} ${data.currency}`;
+    v.toLocaleString(lang() === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: digits });
+  const money = (v) => `${num(v)}\u00a0${data.currency}`;
   const color = (i) => PALETTE[i % PALETTE.length];
   const top = Math.max(...orders.map((o) => o.price), 1);
   const ranked = orders.map((o, i) => i).sort((a, b) => orders[b].price - orders[a].price);
@@ -45,28 +46,38 @@ function prices({ $, tr, lang, svgEl, rerender }, data) {
   }
   const layer = svgEl("g", {}, map);
   // Largest first, so a small circle is never hidden under a large one.
+  // One tab stop for all the circles: the arrow keys walk them from the most
+  // expensive order to the cheapest, Home and End jump to either end.
   const dots = new Map();
+  const KEYS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+  const step = (i, by) => ranked[Math.min(Math.max(ranked.indexOf(i) + by, 0), ranked.length - 1)];
   for (const i of ranked) {
     const o = orders[i];
-    const g = svgEl("g", { class: "price-dot", tabindex: 0, role: "button" }, layer);
+    const g = svgEl("g", { class: "price-dot", tabindex: i === sel ? 0 : -1, role: "button" }, layer);
+    // An invisible disc keeps a small order a 24px target on a phone.
+    svgEl("circle", { class: "hit", cx: px(o.lon), cy: py(o.lat), r: Math.max(radius(o.price), 20), fill: "transparent" }, g);
     const c = svgEl("circle", { cx: px(o.lon), cy: py(o.lat), r: radius(o.price), fill: color(o.veh), "fill-opacity": 0.3, stroke: color(o.veh), "stroke-width": 1.6 }, g);
     const title = svgEl("title", {}, g);
     g.addEventListener("click", () => select(i));
     g.addEventListener("mouseenter", () => select(i));
     g.addEventListener("focus", () => select(i));
-    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } });
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); return; }
+      if (!(e.key in KEYS)) return;
+      e.preventDefault();
+      dots.get(step(i, KEYS[e.key])).g.focus();
+    });
     dots.set(i, { g, c, title });
   }
   const dep = data.depot;
   svgEl("rect", { x: px(dep.lon) - 9, y: py(dep.lat) - 9, width: 18, height: 18, rx: 4, fill: "var(--ink)" }, map);
   const depLabel = svgEl("text", { x: px(dep.lon) + 14, y: py(dep.lat) + 5, "font-size": 14, "font-weight": 700, fill: "var(--ink)" }, map);
-  depLabel.textContent = dep.label;
 
   /* ---------- the selected order ---------- */
   function detail() {
     const o = orders[sel];
-    $("prices-order").textContent = `${o.id} · ${o.label}`;
-    const load = data.dimensions.map((d, j) => `${num(o.q[j], 1)} ${d}`).join(" · ");
+    $("prices-order").textContent = `${o.id} · ${place(o.label)}`;
+    const load = data.dimensions.map((d, j) => `${num(o.q[j], 1)}\u00a0${unit(d)}`).join(" · ");
     $("prices-kpis").innerHTML = [
       [tr("цена заказа", "price of the order"), money(o.price)],
       [tr("экономия при отказе", "saving if dropped"), o.saving === null ? "—" : money(o.saving)],
@@ -78,6 +89,7 @@ function prices({ $, tr, lang, svgEl, rerender }, data) {
       d.c.setAttribute("fill-opacity", on ? 0.85 : 0.3);
       d.c.setAttribute("stroke-width", on ? 3 : 1.6);
       d.g.setAttribute("aria-pressed", on ? "true" : "false");
+      d.g.setAttribute("tabindex", on ? "0" : "-1");
     }
     document.querySelectorAll("#prices-top .vs-row").forEach((row) => row.classList.toggle("on", Number(row.dataset.i) === sel));
   }
@@ -89,9 +101,11 @@ function prices({ $, tr, lang, svgEl, rerender }, data) {
 
   /* ---------- text, rents and the most expensive orders ---------- */
   function render() {
+    depLabel.textContent = place(dep.label);
+    legible(map);
     for (const [i, d] of dots) {
       const o = orders[i];
-      d.title.textContent = `${o.id} · ${tr("цена", "price")} ${money(o.price)}`;
+      d.title.textContent = `${o.id} · ${place(o.label)} · ${tr("цена", "price")} ${money(o.price)}`;
     }
     const gapPct = (100 * data.gap) / data.plan;
     $("prices-summary").innerHTML = [

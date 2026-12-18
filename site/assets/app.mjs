@@ -14,6 +14,24 @@ const num = (v, dec = 1) => {
   const s = Number(v).toFixed(dec);
   return lang() === "ru" ? s.replace(".", ",") : s;
 };
+// Made-up place names in the data are Russian; English readers get them in English.
+const PLACE = [
+  [/^Склад/, "Depot"],
+  [/^Клиент (\d+)/, "Customer $1"],
+  [/^Поставщик (\d+)/, "Supplier $1"],
+  [/\(условн\.\)/, "(made-up)"],
+];
+const place = (label) => (lang() === "en" ? PLACE.reduce((s, [re, to]) => s.replace(re, to), String(label)) : String(label));
+// Units of the load dimensions: short after a number, full in a column header.
+const UNITS = {
+  kg: [["кг", "kg"], ["кг", "kg"]],
+  m3: [["м³", "m³"], ["м³", "m³"]],
+  pallets: [["пал.", "pal."], ["паллеты", "pallets"]],
+};
+const unit = (d, header = false) => {
+  const u = UNITS[d];
+  return u ? tr(...u[header ? 1 : 0]) : d;
+};
 const svgEl = (name, attrs = {}, parent) => {
   const el = document.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -48,6 +66,17 @@ function setLang(next) {
     desc.dataset.ru ??= desc.content;
     desc.content = next === "en" ? desc.dataset.en : desc.dataset.ru;
   }
+  // Accessible names follow the language too: the Russian name is the markup's
+  // own aria-label, the English one waits in data-aria-en.
+  document.querySelectorAll("[data-aria-en]").forEach((el) => {
+    el.dataset.ariaRu ??= el.getAttribute("aria-label");
+    el.setAttribute("aria-label", next === "en" ? el.dataset.ariaEn : el.dataset.ariaRu);
+  });
+  // The slides follow the language: the Russian or the English file.
+  document.querySelectorAll("[data-href-en]").forEach((el) => {
+    el.dataset.hrefRu ??= el.getAttribute("href");
+    el.setAttribute("href", next === "en" ? el.dataset.hrefEn : el.dataset.hrefRu);
+  });
   store.set("mr-lang", next);
   rerender.forEach((fn) => fn());
 }
@@ -87,6 +116,9 @@ function countUp(el) {
   requestAnimationFrame(tick);
 }
 const onReveal = new Map();
+// Threshold 0, not a share of the element: a block taller than about five
+// screens (the capabilities table on a phone) never shows a fixed share of
+// itself, and would stay transparent for good.
 const io = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
@@ -97,7 +129,7 @@ const io = new IntersectionObserver((entries) => {
     e.target.querySelectorAll("[data-count]").forEach(countUp);
     onReveal.get(e.target)?.();
   }
-}, { threshold: 0.18, rootMargin: "0px 0px -6% 0px" });
+}, { threshold: 0, rootMargin: "0px 0px -10% 0px" });
 const reveals = [...document.querySelectorAll(".reveal")];
 reveals.forEach((el) => {
   const r = el.getBoundingClientRect();
@@ -171,17 +203,65 @@ document.querySelectorAll(".card, .ba, .insight").forEach((card) => {
   });
 });
 
+// Copy: the label says what happened. Where the clipboard is refused, the text
+// is selected instead, so the system's own copy command takes it.
 document.querySelectorAll("[data-copy]").forEach((btn) => {
+  const label = btn.innerHTML;
   btn.addEventListener("click", async () => {
+    const source = $(btn.dataset.copy);
     try {
-      await navigator.clipboard.writeText($(btn.dataset.copy).textContent);
-      btn.textContent = "✓";
+      await navigator.clipboard.writeText(source.textContent);
+      btn.textContent = tr("Скопировано", "Copied");
     } catch {
-      btn.textContent = "⌘C";
+      getSelection().selectAllChildren(source);
+      btn.textContent = tr("Выделено", "Selected");
     }
-    setTimeout(() => { btn.textContent = "copy"; }, 1400);
+    setTimeout(() => { btn.innerHTML = label; }, 1600);
   });
 });
+
+/* ---------- tables that stack on phones keep their roles ---------- */
+// CSS turns rows of a .stack table into cards on narrow screens; display: grid
+// drops the table semantics in some browsers, so the roles are set explicitly.
+document.querySelectorAll("table.stack").forEach((table) => {
+  table.setAttribute("role", "table");
+  table.querySelectorAll("thead, tbody").forEach((g) => g.setAttribute("role", "rowgroup"));
+  table.querySelectorAll("tr").forEach((row) => row.setAttribute("role", "row"));
+  table.querySelectorAll("th[scope=col]").forEach((c) => c.setAttribute("role", "columnheader"));
+  table.querySelectorAll("th[scope=row]").forEach((c) => c.setAttribute("role", "rowheader"));
+  table.querySelectorAll("td").forEach((c) => c.setAttribute("role", "cell"));
+});
+
+/* ---------- decorative motion rests off screen ---------- */
+// The rotating rim of a stage stops when the stage leaves the screen, so an idle
+// page does not restyle it on every frame.
+const stageIo = new IntersectionObserver((entries) => {
+  for (const e of entries) e.target.classList.toggle("off", !e.isIntersecting);
+});
+document.querySelectorAll(".stage").forEach((el) => stageIo.observe(el));
+
+/* ---------- SVG text stays legible on small screens ---------- */
+// A map scales with its card. On a phone its labels would shrink with it, so
+// each label is set back to at least `min` CSS pixels, from the size in the
+// markup. Charts with axes are drawn at the width they get instead.
+function fitText(svg) {
+  const vb = svg.viewBox.baseVal;
+  const w = svg.getBoundingClientRect().width;
+  if (!vb || !vb.width || !w) return;
+  const k = vb.width / w; // user units per CSS pixel
+  const min = Number(svg.dataset.minFs || 11);
+  svg.querySelectorAll("text").forEach((t) => {
+    t.dataset.fs ??= t.getAttribute("font-size") || "12";
+    const base = Number(t.dataset.fs);
+    t.style.fontSize = base / k < min ? `${min * k}px` : "";
+  });
+}
+const legibleRo = new ResizeObserver((entries) => entries.forEach((e) => fitText(e.target)));
+const legible = (svg, min = 11) => {
+  svg.dataset.minFs = String(min);
+  fitText(svg);
+  legibleRo.observe(svg);
+};
 
 /* ---------- before / after ---------- */
 {
@@ -336,25 +416,37 @@ function hero(inst) {
   let playing = !reduce.matches;
   let visible = true;
   let offset = 0;
-  let last = performance.now();
+  let last = 0;
+  let raf = 0;
+  const stage = svg.closest(".stage");
+  // Frames are requested only while the replay plays on screen in a visible
+  // tab: a paused or scrolled-away hero costs nothing.
+  const running = () => playing && visible && !document.hidden;
   const frame = (now) => {
-    if (playing && visible && !document.hidden) offset = (offset + now - last) % (LOOP + HOLD);
+    raf = 0;
+    offset = (offset + Math.max(0, now - last)) % (LOOP + HOLD);
     last = now;
-    const k = Math.min(1, offset / LOOP);
-    paint(beginTime + (endTime - beginTime) * k, true);
-    if (playing) requestAnimationFrame(frame);
+    paint(beginTime + (endTime - beginTime) * Math.min(1, offset / LOOP), true);
+    if (running()) raf = requestAnimationFrame(frame);
+  };
+  const wake = () => {
+    stage.classList.toggle("idle", !playing);
+    if (raf || !running()) return;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
   };
   const btn = $("hero-play");
   const sync = () => btn.setAttribute("aria-pressed", String(playing));
   btn.addEventListener("click", () => {
     playing = !playing;
     sync();
-    if (playing) { last = performance.now(); requestAnimationFrame(frame); }
+    wake();
   });
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.05 }).observe(svg);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }, { threshold: 0.05 }).observe(svg);
+  document.addEventListener("visibilitychange", wake);
   sync();
-  if (playing) requestAnimationFrame(frame);
-  else paint(endTime, false);
+  if (playing) wake();
+  else { stage.classList.add("idle"); paint(endTime, false); }
 }
 
 /* ---------- solver race ---------- */
@@ -683,7 +775,7 @@ const near = (el, fn) => {
 setLang(new URLSearchParams(location.search).get("lang") || store.get("mr-lang") || "ru");
 load("data/a2-16.json").then((inst) => { hero(inst); near($("lab"), () => laboratory(inst)); }).catch((err) => console.error(err));
 near($("proof"), () => load("data/solver-lab.json").then(race).catch((err) => console.error(err)));
-const ctx = { $, tr, num, lang, svgEl, reduce, rerender, onReveal, load, near };
+const ctx = { $, tr, num, lang, svgEl, reduce, rerender, onReveal, load, near, legible, place, unit };
 // The hero only needs the verifier. Fleet, sheets and prices arrive with
 // their section, so the first screen does not download them.
 const boot = (els, href, start) => {

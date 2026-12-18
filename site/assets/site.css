@@ -52,7 +52,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-top: 12px; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 html[data-lang="ru"] [lang="en"], html[data-lang="en"] [lang="ru"] { display: none !important; }
 a { color: var(--link); text-underline-offset: 3px; }
@@ -135,7 +135,7 @@ h1 em { font-family: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, 
 .play[aria-pressed="true"] .i-play, .play[aria-pressed="false"] .i-pause { display: none; }
 .stage figcaption { font-size: 13px; color: var(--muted); padding: 0 6px 4px; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.stat { display: flex; flex-direction: column-reverse; gap: 6px; padding: 22px 24px 20px; border-radius: var(--r); background: rgba(255, 255, 255, .045); border: 1px solid var(--edge); }
+.stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 6px; padding: 22px 24px 20px; border-radius: var(--r); background: rgba(255, 255, 255, .045); border: 1px solid var(--edge); }
 .stat dd { font-size: clamp(30px, 4vw, 46px); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
 .stat dt { font-size: 14px; line-height: 1.4; color: var(--ink2); }
 .hero .stats { margin-top: 4px; gap: 28px; }
@@ -157,7 +157,7 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 .h3 { font-size: clamp(24px, 2.6vw, 32px); letter-spacing: -.02em; line-height: 1.15; }
 .fine { font-size: 13.5px; color: var(--muted); }
 #sense .fine { margin-top: 22px; max-width: 68em; }
-.link { display: inline-block; margin-top: 18px; font-weight: 600; text-decoration: none; }
+.link { display: inline-block; margin-top: 16px; padding: 2px 0; font-weight: 600; text-decoration: none; }
 .link:hover { text-decoration: underline; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 40px; align-items: start; }
@@ -169,7 +169,7 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 .card.flush { padding: 0; overflow: hidden; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
 .card-head h3 { margin: 0; }
-.tag { font: 700 12px var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.tag { font: 700 12px var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase; hyphens: manual; }
 .tag.warn { color: var(--accent); }
 
 /* before / after */
@@ -207,7 +207,7 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 .bar .fill.was { background: var(--muted); }
 .bar .fill.alt { background: var(--s2); }
 .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; line-height: 1.25; }
-.bar .v small { display: block; color: var(--muted); font-weight: 400; }
+.bar .v small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; }
 .ahead { margin-top: 56px; }
 .ahead .bars { margin-top: 0; }
 .ahead .bar { grid-template-columns: minmax(104px, 180px) minmax(0, 1fr) 92px; }
@@ -373,7 +373,17 @@ td.num { color: var(--ink); }
   .verdict dl { grid-template-columns: minmax(0, 1fr); }
   .hud { gap: 6px; } .hud div { padding: 8px 10px; }
 }
-@media print { .nav, .play, .cta, .copy { display: none; } .hero { background: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .anim .reveal { opacity: 1; transform: none; } }
+@media print {
+  .nav, .play, .cta, .copy, .progress, .speeds, .skip { display: none !important; }
+  .hero { background: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .anim .reveal { opacity: 1; transform: none; }
+  .stage::before, .card::after, .ba::after, .insight::after { display: none; }
+  .card, .stat, .fig, .ba, .insight, .arch-node, .vs-stats div, .deck-slide, tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  .scroll-x { overflow: visible; background: none; }
+  .scope, .compare, .fig-scroll img { min-width: 0 !important; }
+  .compare tr > :first-child { position: static; }
+}
 
 /* wow layer: scroll progress, pointer spotlight, living marks */
 .progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 40; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #3987e5, #f08a5d); pointer-events: none; }
@@ -533,7 +543,7 @@ td.num { color: var(--ink); }
 /* ---------- prices ---------- */
 .price-dot { cursor: pointer; outline: none; }
 .price-dot circle { transition: fill-opacity .15s ease, stroke-width .15s ease; }
-.price-dot:focus-visible circle { stroke: var(--ink); stroke-width: 3; }
+.price-dot:focus-visible circle:not(.hit) { stroke: #6aa9f4; stroke-width: 3.5; }
 .prices-top .vs-row { cursor: pointer; border-radius: 10px; padding: 4px 8px; margin: 0 -8px; outline: none; }
 .prices-top .vs-row.on, .prices-top .vs-row:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .vs-row small { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -558,7 +568,9 @@ td.num { color: var(--ink); }
 @media (max-width: 760px) { .vs-stats { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- platform: anchors, text, motion, contrast ---------- */
-section[id], header[id] { scroll-margin-top: 76px; }
+/* A section lands at the top: its own padding clears the floating nav. A control
+   reached by Tab keeps 72px above it, so the nav never covers the focus. */
+a, button, input, select, textarea, summary, [tabindex] { scroll-margin-top: 60px; }
 h3 { text-wrap: balance; }
 p, li, dd, td { text-wrap: pretty; }
 p { hyphens: auto; }
@@ -577,3 +589,64 @@ p { hyphens: auto; }
 }
 #compare .fine { margin-top: 18px; line-height: 1.6; hyphens: manual; max-width: 70em; }
 
+/* ---------- audit fixes: idle motion, wide tables, phones, focus ---------- */
+/* M1: the rim light and the pulsing marks stop when their stage is paused or off screen. */
+.stage.off::before, .stage.idle::before, .stage.off .hot, .stage.idle .hot { animation-play-state: paused; }
+
+/* H4: a table wider than its card shows a soft shadow on the side that still
+   scrolls; the covers move with the content and hide the shadow at either end. */
+.card { --surface: var(--card-on-bg); }
+.sec.alt .card { --surface: var(--card-on-alt); }
+.scroll-x {
+  overscroll-behavior-x: contain;
+  background:
+    linear-gradient(to right, var(--surface, var(--bg)) 40%, transparent) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--surface, var(--bg)) 40%, transparent) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right center / 14px 100% no-repeat scroll;
+}
+/* Cards clip their content: the focus ring of a scroll region goes inside it. */
+.scroll-x:focus-visible { outline-offset: -3px; }
+.card:has(> .scroll-x)::after { display: none; }
+@media (max-width: 760px) {
+  /* The row names stay in view while the columns scroll under them. */
+  .compare { border-collapse: separate; border-spacing: 0; }
+  .compare tr > :first-child { position: sticky; left: 0; z-index: 1; width: 42vw; min-width: 140px; background: var(--surface, var(--bg)); white-space: normal; }
+  @supports (animation-timeline: scroll()) {
+    .compare tr > :first-child { animation: stuck linear both; animation-timeline: scroll(nearest inline); animation-range: 0 24px; }
+  }
+}
+@keyframes stuck { to { box-shadow: 10px 0 12px -10px color-mix(in srgb, var(--ink) 45%, transparent); } }
+
+/* C2: on a phone the capability table becomes a list: name and status on one
+   line, what is done below. app.mjs keeps the table roles for screen readers. */
+@media (max-width: 640px) {
+  .scope.stack { min-width: 0; }
+  .scope.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .scope.stack tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: start; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .scope.stack tbody tr:last-child { border-bottom: 0; }
+  .scope.stack tbody th, .scope.stack tbody td { display: block; padding: 0; border: 0; }
+  .scope.stack tbody td:last-child { grid-column: 1 / -1; font-size: 14.5px; }
+  /* H1: the timeline keeps a readable scale and scrolls sideways instead. */
+  .fig-scroll img { min-width: 760px; }
+}
+
+/* M9: on a phone a segmented control spans the width in equal segments. */
+@media (max-width: 560px) {
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; border-radius: 16px; }
+  .seg button { justify-content: center; min-height: 44px; padding: 6px 10px; border-radius: 12px; text-align: center; line-height: 1.2; }
+}
+
+/* Small pills keep a 44px touch target without growing. */
+@media (pointer: coarse) {
+  .pill-btn, .speeds button { position: relative; }
+  .pill-btn::after, .speeds button::after { content: ""; position: absolute; inset: -5px -4px; }
+  .speeds button::after { inset: -7px -3px; }
+}
+
+/* M6: the charts drawn in SVG show the same focus ring as the rest of the page. */
+.gantt-row:focus-visible .bg { stroke: #6aa9f4; stroke-width: 3; }
+.sheet-route:focus-visible { filter: drop-shadow(0 0 3px #6aa9f4); }
+.race + .fine { margin-top: 14px; }
+.table-note { padding: 14px 18px 16px; border-top: 1px solid var(--line); }
+.btn .i { flex: none; }

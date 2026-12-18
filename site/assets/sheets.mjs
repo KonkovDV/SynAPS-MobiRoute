@@ -47,10 +47,11 @@ export function forward(L, d) {
   return { B, A, late, duration, wait, over };
 }
 
-function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
+function sheets({ $, tr, lang, svgEl, reduce, rerender, legible, place, unit }, data) {
   const vehicles = data.vehicles;
+  // Grouped thousands keep their no-break space: a number never splits over two lines.
   const num = (v, digits = 0) =>
-    v.toLocaleString(lang() === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: digits }).replace(/\u00a0/g, " ");
+    v.toLocaleString(lang() === "en" ? "en-US" : "ru-RU", { maximumFractionDigits: digits });
   const color = (i) => PALETTE[i % PALETTE.length];
   const dur = (m) => {
     const v = Math.round(m);
@@ -98,46 +99,78 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } });
     return { g, path, title };
   });
-  for (const s of data.suppliers) {
+  const supplierTitles = data.suppliers.map((s) => {
     const x = px(s.lon);
     const y = py(s.lat);
     const dm = svgEl("path", { d: `M${x} ${y - 8}L${x + 8} ${y}L${x} ${y + 8}L${x - 8} ${y}Z`, fill: "var(--ink)", opacity: 0.85 }, top);
-    svgEl("title", {}, dm).textContent = s.label;
-  }
+    return [svgEl("title", {}, dm), s.label];
+  });
   const dep = data.depot;
   svgEl("rect", { x: px(dep.lon) - 9, y: py(dep.lat) - 9, width: 18, height: 18, rx: 4, fill: "var(--ink)" }, top);
   const depLabel = svgEl("text", { x: px(dep.lon) + 14, y: py(dep.lat) + 5, "font-size": 14, "font-weight": 700, fill: "var(--ink)" }, top);
-  depLabel.textContent = dep.label;
+  const mapText = () => {
+    depLabel.textContent = place(dep.label);
+    supplierTitles.forEach(([t, label]) => { t.textContent = place(label); });
+    legible(map);
+  };
 
   /* ---------- Gantt chart ---------- */
+  // Drawn at the width it gets (one user unit per CSS pixel), so its text keeps
+  // its size on a phone: the hours compress, the labels thin out.
   const gantt = $("sheets-gantt");
   const t0 = Math.floor(Math.min(...vehicles.map((v) => v.rows[0].s)) / 60) * 60;
   const t1 = Math.ceil(Math.max(...vehicles.map((v) => v.rows[v.rows.length - 1].s)) / 60) * 60;
-  const GW = 960;
-  const left = 132;
   const rowH = 34;
   const gTop = 12;
   const GH = gTop + rowH * vehicles.length + 30;
-  gantt.setAttribute("viewBox", `0 0 ${GW} ${GH}`);
-  const gx = (t) => left + ((t - t0) / Math.max(t1 - t0, 1)) * (GW - left - 16);
-  const hours = svgEl("g", {}, gantt);
-  for (let t = t0; t <= t1; t += 60) {
-    svgEl("line", { x1: gx(t), y1: gTop - 4, x2: gx(t), y2: GH - 26, stroke: "var(--grid)", "stroke-width": 1 }, hours);
-    const lbl = svgEl("text", { x: gx(t), y: GH - 8, "font-size": 12, "text-anchor": "middle", fill: "var(--muted)" }, hours);
-    lbl.textContent = hhmm(t);
+  const longestId = Math.max(...vehicles.map((v) => v.id.length));
+  let GW = 960;
+  let left = 132;
+  let narrow = false;
+  let gx = (t) => t;
+  let rows = [];
+
+  function drawGantt() {
+    GW = Math.max(300, Math.round(gantt.getBoundingClientRect().width) || 960);
+    narrow = GW < 600;
+    left = narrow ? Math.min(124, Math.round(10 + 7.4 * longestId)) : 132;
+    const plot = GW - left - 16;
+    gx = (t) => left + ((t - t0) / Math.max(t1 - t0, 1)) * plot;
+    const perHour = plot / Math.max((t1 - t0) / 60, 1);
+    const step = [60, 120, 180, 240].find((m) => (perHour * m) / 60 >= 40) ?? 240;
+    gantt.textContent = "";
+    gantt.setAttribute("viewBox", `0 0 ${GW} ${GH}`);
+    const hours = svgEl("g", {}, gantt);
+    for (let t = t0; t <= t1; t += 60) {
+      svgEl("line", { x1: gx(t), y1: gTop - 4, x2: gx(t), y2: GH - 26, stroke: "var(--grid)", "stroke-width": 1 }, hours);
+      if ((t - t0) % step) continue;
+      const lbl = svgEl("text", { x: gx(t), y: GH - 8, "font-size": narrow ? 11 : 12, "text-anchor": "middle", fill: "var(--muted)" }, hours);
+      lbl.textContent = hhmm(t);
+    }
+    rows = vehicles.map((v, i) => {
+      const y = gTop + i * rowH + rowH / 2;
+      const g = svgEl("g", { class: "gantt-row", tabindex: 0, role: "button" }, gantt);
+      svgEl("rect", { class: "bg", x: 1.5, y: y - rowH / 2 + 1.5, width: GW - 3, height: rowH - 3, rx: 8 }, g);
+      const name = svgEl("text", { x: narrow ? 8 : 12, y: y - 1, "font-size": narrow ? 12 : 13, "font-weight": 700, fill: "var(--ink)" }, g);
+      name.textContent = v.id;
+      const sub = svgEl("text", { class: "g-sub", x: narrow ? 8 : 12, y: y + 13, "font-size": 11, fill: "var(--muted)" }, g);
+      const bars = svgEl("g", {}, g);
+      g.addEventListener("click", () => select(i));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } });
+      return { g, y, sub, bars };
+    });
+    drawBars();
+    markRows();
   }
-  const rows = vehicles.map((v, i) => {
-    const y = gTop + i * rowH + rowH / 2;
-    const g = svgEl("g", { class: "gantt-row", tabindex: 0, role: "button" }, gantt);
-    svgEl("rect", { class: "bg", x: 0, y: y - rowH / 2, width: GW, height: rowH, rx: 8 }, g);
-    const name = svgEl("text", { x: 12, y: y - 1, "font-size": 13, "font-weight": 700, fill: "var(--ink)" }, g);
-    name.textContent = v.id;
-    const sub = svgEl("text", { class: "g-sub", x: 12, y: y + 13, "font-size": 11, fill: "var(--muted)" }, g);
-    const bars = svgEl("g", {}, g);
-    g.addEventListener("click", () => select(i));
-    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } });
-    return { g, y, sub, bars };
-  });
+
+  function markRows() {
+    rows.forEach((r, i) => {
+      r.g.classList.toggle("on", i === sel);
+      r.g.setAttribute("aria-pressed", String(i === sel));
+      // The name is the visible text, so speech input can say what it sees.
+      r.g.setAttribute("aria-label", `${vehicles[i].id} ${r.sub.textContent}`);
+    });
+  }
 
   function drawBars() {
     vehicles.forEach((v, i) => {
@@ -155,7 +188,7 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
         if (r.e > r.s + EPS) {
           const fill = r.k === "rest" || r.k === "rest_first" ? "var(--rest)" : r.k === "reload" ? "var(--ink2)" : color(i);
           const bar = svgEl("rect", { x: gx(r.s), y: y - 8, width: Math.max(gx(r.e) - gx(r.s), 2), height: 16, rx: 3, fill, opacity: r.k === "pickup" ? 0.55 : 1 }, bars);
-          svgEl("title", {}, bar).textContent = `${tr(...KIND[r.k])} ${r.o} · ${r.p} · ${hhmm(r.s)}–${hhmm(r.e)}`;
+          svgEl("title", {}, bar).textContent = `${tr(...KIND[r.k])} ${r.o} · ${place(r.p)} · ${hhmm(r.s)}–${hhmm(r.e)}`;
         }
         prev = r;
       }
@@ -187,14 +220,14 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
       [tr("стоимость", "cost"), `${num(v.cost)} ${data.currency}`],
     ].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
     const [d0, d2] = [data.dimensions[0], data.dimensions[2] ?? data.dimensions[0]];
-    const head = [tr("Рейс", "Trip"), tr("Что", "What"), tr("Заказ", "Order"), tr("Где", "Where"), tr("Окно", "Window"), tr("Прибытие", "Arrive"), tr("Начало", "Start"), tr("Конец", "End"), d0, d2];
+    const head = [tr("Рейс", "Trip"), tr("Что", "What"), tr("Заказ", "Order"), tr("Где", "Where"), tr("Окно", "Window"), tr("Прибытие", "Arrive"), tr("Начало", "Start"), tr("Конец", "End"), unit(d0, true), unit(d2, true)];
     const table = $("sheets-table");
     table.tHead.innerHTML = `<tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr>`;
     table.tBodies[0].innerHTML = v.rows.map((r) => {
       const w = r.w ? `${r.w[0] ? hhmm(r.w[0]) : ""}–${r.w[1] !== null ? hhmm(r.w[1]) : ""}` : "";
       const waits = r.s > r.a + 0.5 ? ` class="waits" title="${tr("ожидание", "waiting")} ${Math.round(r.s - r.a)} ${tr("мин", "min")}"` : "";
       const q2 = r.q[2] ?? r.q[0];
-      return `<tr class="k-${r.k}"><td>${r.t}</td><td class="txt">${tr(...KIND[r.k])}</td><td class="txt">${esc(r.o)}</td><td class="txt">${esc(r.p)}</td><td>${w}</td><td>${hhmm(r.a)}</td><td${waits}>${hhmm(r.s)}</td><td>${hhmm(r.e)}</td><td>${num(r.q[0], 1)}</td><td>${num(q2, 2)}</td></tr>`;
+      return `<tr class="k-${r.k}"><td>${r.t}</td><td class="txt">${tr(...KIND[r.k])}</td><td class="txt">${esc(r.o)}</td><td class="txt">${esc(place(r.p))}</td><td>${w}</td><td>${hhmm(r.a)}</td><td${waits}>${hhmm(r.s)}</td><td>${hhmm(r.e)}</td><td>${num(r.q[0], 1)}</td><td>${num(q2, 2)}</td></tr>`;
     }).join("");
     routes.forEach((r, i) => {
       const on = i === sel;
@@ -205,18 +238,18 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
       r.g.setAttribute("aria-label", `${vehicles[i].id}`);
       if (on) routeLayer.appendChild(r.g);
     });
-    rows.forEach((r, i) => {
-      r.g.classList.toggle("on", i === sel);
-      r.g.setAttribute("aria-pressed", String(i === sel));
-    });
+    markRows();
   }
 
   /* ---------- load on board along the route ---------- */
+  let loadW = 0;
   function loadChart(v) {
     const svg = $("sheets-load");
     svg.textContent = "";
-    const LW = 520;
+    const LW = Math.max(260, Math.round(svg.getBoundingClientRect().width) || 520);
+    loadW = LW;
     const LH = 200;
+    svg.setAttribute("viewBox", `0 0 ${LW} ${LH}`);
     const l0 = 52;
     const r0 = 12;
     const t0c = 22;
@@ -232,10 +265,11 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
       t.textContent = num(cap * f);
     }
     svgEl("line", { x1: l0, y1: ly(cap), x2: LW - r0, y2: ly(cap), stroke: "var(--bad)", "stroke-dasharray": "5 4" }, svg);
-    const capLabel = svgEl("text", { x: LW - r0, y: ly(cap) - 6, "font-size": 11.5, "text-anchor": "end", fill: "var(--bad)" }, svg);
-    capLabel.textContent = tr(`ёмкость ${num(cap)} ${data.dimensions[0]}`, `capacity ${num(cap)} ${data.dimensions[0]}`);
+    // On the title line, so the trip labels at the top never run into it.
+    const capLabel = svgEl("text", { x: LW - r0, y: 13, "font-size": 11.5, "text-anchor": "end", fill: "var(--bad)" }, svg);
+    capLabel.textContent = tr(`ёмкость ${num(cap)} ${unit(data.dimensions[0])}`, `capacity ${num(cap)} ${unit(data.dimensions[0])}`);
     const head = svgEl("text", { x: l0, y: 13, "font-size": 12, "font-weight": 700, fill: "var(--ink2)" }, svg);
-    head.textContent = tr(`На борту, ${data.dimensions[0]}`, `On board, ${data.dimensions[0]}`);
+    head.textContent = tr(`На борту, ${unit(data.dimensions[0])}`, `On board, ${unit(data.dimensions[0])}`);
     let d = "";
     stops.forEach((r, j) => {
       const q = r.q[0];
@@ -251,15 +285,15 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
         t.textContent = tr(`рейс ${r.t}`, `trip ${r.t}`);
       }
       const dot = svgEl("circle", { cx: lx(j), cy: ly(r.q[0]), r: 3.5, fill: r.k === "pickup" ? color(sel) : "var(--card-on-bg)", stroke: color(sel), "stroke-width": 2 }, svg);
-      svgEl("title", {}, dot).textContent = `${tr(...KIND[r.k])} ${r.o} · ${num(r.q[0], 1)} ${data.dimensions[0]}`;
+      svgEl("title", {}, dot).textContent = `${tr(...KIND[r.k])} ${r.o} · ${num(r.q[0], 1)} ${unit(data.dimensions[0])}`;
     });
   }
 
   /* ---------- Lemma 4: when to leave ---------- */
   const slider = $("dep");
   const curve = $("dep-curve");
-  const CW = 600;
-  const CH = 400;
+  let CW = 600;
+  let CH = 400;
   const cl = 64;
   const cr = 20;
   const ct = 34;
@@ -280,6 +314,10 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
     const base = forward(L, lo);
     $("dep-val").textContent = hhmm(d);
     // The curve: shift length D(t0) = max(E - t0, c) while every window holds.
+    // Drawn at the width it gets, so the labels keep their size on a phone.
+    CW = Math.max(280, Math.round(curve.getBoundingClientRect().width) || 600);
+    CH = Math.round(Math.min(400, Math.max(260, CW * 0.66)));
+    curve.setAttribute("viewBox", `0 0 ${CW} ${CH}`);
     curve.textContent = "";
     const samples = [];
     for (let t = Math.floor(lo); t <= hi; t += 1) samples.push([t, forward(L, t)]);
@@ -293,7 +331,10 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
       const lbl = svgEl("text", { x: cl - 8, y: cy(m) + 4, "font-size": 11, "text-anchor": "end", fill: "var(--muted)" }, curve);
       lbl.textContent = `${m / 60} ${tr("ч", "h")}`;
     }
+    const perHour = (CW - cl - cr) / Math.max((hi - lo) / 60, 1);
+    const tick = [60, 120, 180, 240].find((m) => (perHour * m) / 60 >= 44) ?? 240;
     for (let t = Math.ceil(lo / 60) * 60; t <= hi; t += 60) {
+      if (Math.round(t / 60) % (tick / 60)) continue;
       const lbl = svgEl("text", { x: cx(t), y: CH - cb + 20, "font-size": 11.5, "text-anchor": "middle", fill: "var(--muted)" }, curve);
       lbl.textContent = hhmm(t);
     }
@@ -306,7 +347,8 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
     const line = (list) => list.map(([t, s], j) => `${j ? "L" : "M"}${cx(t).toFixed(1)} ${cy(s.duration).toFixed(1)}`).join(" ");
     svgEl("rect", { x: cx(L.hi), y: ct, width: Math.max(cx(hi) - cx(L.hi), 0), height: CH - ct - cb, fill: "var(--bad)", opacity: 0.08 }, curve);
     svgEl("line", { x1: cl, y1: cy(L.c), x2: CW - cr, y2: cy(L.c), stroke: "var(--muted)", "stroke-dasharray": "4 4" }, curve);
-    const cLabel = svgEl("text", { x: CW - cr - 4, y: cy(L.c) - 8, "font-size": 12, "text-anchor": "end", fill: "var(--muted)" }, curve);
+    // Left of t0* the curve runs above c, so the label there stays clear of it.
+    const cLabel = svgEl("text", { x: cl + 6, y: cy(L.c) - 8, "font-size": 12, fill: "var(--muted)" }, curve);
     cLabel.textContent = tr(`c = ${dur(L.c)} — кратчайшая смена`, `c = ${dur(L.c)}, the shortest shift`);
     if (bad.length > 1) svgEl("path", { d: line(bad), fill: "none", stroke: "var(--bad)", "stroke-width": 2, "stroke-dasharray": "5 4" }, curve);
     svgEl("path", { d: line(ok), fill: "none", stroke: color(sel), "stroke-width": 3, "stroke-linejoin": "round" }, curve);
@@ -319,7 +361,7 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
     const saved = base.duration - L.c;
     let text;
     if (now.late) {
-      const name = esc(L.names[now.late.i]);
+      const name = esc(place(L.names[now.late.i]));
       text = tr(
         `<b class="bad">Нельзя.</b> Начало смены в ${hhmm(d)}: «${name}» — работа начнётся позже окна на ${Math.ceil(now.late.by)} мин. Начать позже ${hhmm(L.hi)} нельзя: это самое позднее расписание.`,
         `<b class="bad">Infeasible.</b> Starting at ${hhmm(d)}: work at "${name}" begins ${Math.ceil(now.late.by)} min after its window. ${hhmm(L.hi)} is the latest start: the latest schedule.`,
@@ -358,8 +400,24 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender }, data) {
   }
 
   slider.addEventListener("input", () => lemma(false));
-  rerender.push(() => { drawBars(); sheet(); lemma(false); totals(); });
-  drawBars();
+  rerender.push(() => { mapText(); drawBars(); markRows(); sheet(); lemma(false); totals(); });
+  mapText();
+  drawGantt();
   totals();
   select(0);
+  // A new width redraws each chart that is drawn at its width; a chart that
+  // already has it is left alone, so a redraw never triggers another.
+  const drawnAt = new Map([
+    [gantt, [() => GW, 300, () => drawGantt()]],
+    [$("sheets-load"), [() => loadW, 260, () => loadChart(vehicles[sel])]],
+    [curve, [() => CW, 280, () => lemma(false)]],
+  ]);
+  const ro = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const [was, least, redraw] = drawnAt.get(e.target);
+      const w = Math.round(e.contentRect.width);
+      if (w && Math.abs(Math.max(least, w) - was()) >= 4) redraw();
+    }
+  });
+  drawnAt.forEach((_, el) => ro.observe(el));
 }

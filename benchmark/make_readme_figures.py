@@ -87,11 +87,13 @@ def certificate(lang: str) -> str:
             f'text-anchor="{anchor}">{rule}</text>',
         ]
     for key, name, (x, y) in names:
+        # The arc c -> p leaves the top node downwards, so that node is named above.
+        name_y = y - 40 if y < 150 else y + 50
         body += [
             f'<circle cx="{x}" cy="{y}" r="30" class="node" stroke-width="2"/>',
             f'<text class="ink" x="{x}" y="{y + 6}" font-size="18" font-weight="600" '
             f'text-anchor="middle">{key}</text>',
-            f'<text class="ink2" x="{x}" y="{y + 50}" font-size="12.5" '
+            f'<text class="ink2" x="{x}" y="{name_y}" font-size="12.5" '
             f'text-anchor="middle">{name}</text>',
         ]
     head = "Отрицательный цикл = сертификат" if ru else "Negative cycle = certificate"

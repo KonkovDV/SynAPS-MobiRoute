@@ -31,7 +31,8 @@ export function initVrp(ctx) {
     .catch((e) => console.error(e)));
 }
 
-const fmtInt = (v) => Math.round(v).toLocaleString("ru-RU").replace(/,/g, " ");
+// Thousands are grouped by the reader's convention: 135 442 in Russian, 135,442 in English.
+const fmtInt = (v, lng) => Math.round(v).toLocaleString(lng === "en" ? "en-US" : "ru-RU");
 const hhmm = (t) => {
   const m = Math.max(0, Math.round(t));
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
@@ -42,7 +43,7 @@ const hhmm = (t) => {
 // rest of the plan in grey. Four classes on one map cannot all be told apart
 // (amber and orange merge for a deuteranope); four panels need no colour at all
 // to tell the classes apart, and the colour still ties each panel to its row.
-function fleet({ $, tr, svgEl, reduce, rerender }, data) {
+function fleet({ $, tr, lang, svgEl, reduce, rerender, legible }, data) {
   const svg = $("fleet-map");
   const input = $("fleet-n");
   const S = 300; // panel side in the 600 x 600 view
@@ -78,8 +79,10 @@ function fleet({ $, tr, svgEl, reduce, rerender }, data) {
       svgEl("rect", { x: px(p, d) - 5, y: py(p, d) - 5, width: 10, height: 10, rx: 3, fill: "var(--ink)" }, top);
       const name = data.nodes[d].name;
       const [ru, en] = DEPOT[name] ?? [name, name];
-      // A label that would cross into the next panel goes to the left of its square.
-      const flip = px(p, d) + 9 + 7 * Math.max(ru.length, en.length) > (p % 2) * S + S - 6;
+      // A label that would cross into the next panel goes to the left of its square;
+      // on a phone the label is drawn larger (see legible), so is the estimate.
+      const fs = Math.max(11, 11 * (600 / Math.max(1, svg.getBoundingClientRect().width || 600)));
+      const flip = px(p, d) + 9 + 0.62 * fs * Math.max(ru.length, en.length) > (p % 2) * S + S - 6;
       for (const [code, label] of [["ru", ru], ["en", en]]) {
         const t = svgEl("text", {
           x: flip ? px(p, d) - 9 : px(p, d) + 9, y: py(p, d) + 4, "font-size": 11, "font-weight": 600,
@@ -108,9 +111,12 @@ function fleet({ $, tr, svgEl, reduce, rerender }, data) {
       const hired = data.types.find((t) => t.cls === panel.cls && t.hired);
       const usedOwn = day.byType[own.id] || 0;
       const usedHired = day.byType[hired.id] || 0;
-      panel.count.textContent = usedHired
+      panel.countText = usedHired
         ? tr(`своих ${usedOwn}, наёмных ${usedHired}`, `${usedOwn} own, ${usedHired} hired`)
         : tr(`своих ${usedOwn}`, `${usedOwn} own`);
+      // On a narrow card the count would run into the title; the rows beside
+      // the map give the same numbers.
+      panel.count.textContent = narrow ? "" : panel.countText;
       panel.idle.textContent = usedOwn + usedHired ? "" : tr("в этот день не выезжает", "stays in today");
       let r = 0;
       for (const route of day.routes) {
@@ -146,12 +152,11 @@ function fleet({ $, tr, svgEl, reduce, rerender }, data) {
         }
       }
     });
-    const rub = tr("₽", "RUB");
     $("fleet-kpis").innerHTML = [
       [tr("обслужено", "served"), `${day.served} / ${day.orders}`],
       [tr("машин в работе", "vehicles out"), String(day.vehicles)],
-      [tr("стоимость дня", "day cost"), `${fmtInt(day.cost)} ${rub}`],
-      [tr("пробег", "distance"), `${fmtInt(day.distance)} ${tr("км", "km")}`],
+      [tr("стоимость дня", "day cost"), `${fmtInt(day.cost, lang())}\u00a0₽`],
+      [tr("пробег", "distance"), `${fmtInt(day.distance, lang())}\u00a0${tr("км", "km")}`],
     ].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
     const mix = $("fleet-mix");
     mix.textContent = "";
@@ -171,10 +176,16 @@ function fleet({ $, tr, svgEl, reduce, rerender }, data) {
       mix.appendChild(row);
     });
     svg.setAttribute("aria-label", tr(
-      `Маршруты дня на ${day.orders} заказов, по панели на класс машин: ${panels.map((q) => q.title.textContent + " — " + q.count.textContent).join("; ")}`,
-      `Routes of a ${day.orders}-order day, one panel per vehicle class: ${panels.map((q) => q.title.textContent + ": " + q.count.textContent).join("; ")}`,
+      `Маршруты дня на ${day.orders} заказов, по панели на класс машин: ${panels.map((q) => q.title.textContent + " — " + q.countText).join("; ")}`,
+      `Routes of a ${day.orders}-order day, one panel per vehicle class: ${panels.map((q) => q.title.textContent + ": " + q.countText).join("; ")}`,
     ));
+    legible(svg);
   }
+  let narrow = svg.getBoundingClientRect().width < 480;
+  new ResizeObserver(() => {
+    const now = svg.getBoundingClientRect().width < 480;
+    if (now !== narrow) { narrow = now; draw(Number(input.value), false); }
+  }).observe(svg);
   input.addEventListener("input", () => draw(Number(input.value), true));
   rerender.push(() => draw(Number(input.value), false));
   draw(Number(input.value), false);
@@ -381,31 +392,41 @@ function dispatch(ctx, plain, comparisons) {
   let playing = !reduce.matches;
   let visible = false;
   let simT = 0;
-  let lastNow = performance.now();
+  let lastNow = 0;
+  let raf = 0;
+  const stage = svg.closest(".stage");
   const reset = () => { simT = t0; shown = 0; feed.textContent = ""; for (const m of live.values()) m.g.remove(); live.clear(); };
   const still = () => { feed.textContent = ""; events.slice(-9).forEach(pushFeed); shown = events.length; paint(t1, false); };
+  // Frames are requested only while the replay plays on screen in a visible tab.
+  const running = () => playing && visible && !document.hidden;
   const frame = (now) => {
-    const dt = now - lastNow;
+    raf = 0;
+    const dt = Math.max(0, now - lastNow);
     lastNow = now;
-    if (playing && visible && !document.hidden) {
-      simT += (dt / DAY_MS) * (t1 - t0) * speed;
-      if (simT > t1 + 30) reset();
-      paint(Math.min(simT, t1), true);
-    }
-    if (playing) requestAnimationFrame(frame);
+    simT += (dt / DAY_MS) * (t1 - t0) * speed;
+    if (simT > t1 + 30) reset();
+    paint(Math.min(simT, t1), true);
+    if (running()) raf = requestAnimationFrame(frame);
+  };
+  const wake = () => {
+    stage.classList.toggle("idle", !playing);
+    if (raf || !running()) return;
+    lastNow = performance.now();
+    raf = requestAnimationFrame(frame);
   };
   const btn = $("disp-play");
   const sync = () => btn.setAttribute("aria-pressed", String(playing));
   btn.addEventListener("click", () => {
     playing = !playing;
     sync();
-    if (playing) { lastNow = performance.now(); requestAnimationFrame(frame); }
+    wake();
   });
+  document.addEventListener("visibilitychange", wake);
   document.querySelectorAll("#dispatch .speeds button").forEach((b) => b.addEventListener("click", () => {
     speed = Number(b.dataset.speed);
     document.querySelectorAll("#dispatch .speeds button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.1 }).observe(svg);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }, { threshold: 0.1 }).observe(svg);
 
   const table = document.querySelector("#disp-policies tbody");
   const names = {
@@ -467,8 +488,8 @@ function dispatch(ctx, plain, comparisons) {
   setData(plain);
   simT = t0;
   sync();
-  if (playing) requestAnimationFrame(frame);
-  else still();
+  if (playing) wake();
+  else { stage.classList.add("idle"); still(); }
   fill();
   rerender.push(fill);
   empty();
