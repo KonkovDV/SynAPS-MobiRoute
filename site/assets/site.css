@@ -570,7 +570,7 @@ td.num { color: var(--ink); }
 /* ---------- platform: anchors, text, motion, contrast ---------- */
 /* A section lands at the top: its own padding clears the floating nav. A control
    reached by Tab keeps 72px above it, so the nav never covers the focus. */
-a, button, input, select, textarea, summary, [tabindex] { scroll-margin-top: 60px; }
+a, button, input, select, textarea, summary, [tabindex]:not(section) { scroll-margin-top: 60px; }
 h3 { text-wrap: balance; }
 p, li, dd, td { text-wrap: pretty; }
 p { hyphens: auto; }
@@ -650,3 +650,15 @@ p { hyphens: auto; }
 .race + .fine { margin-top: 14px; }
 .table-note { padding: 14px 18px 16px; border-top: 1px solid var(--line); }
 .btn .i { flex: none; }
+
+/* ---------- slides: a strip of previews, each opens its page of the PDF ---------- */
+.deck-strip { list-style: none; margin: 32px 0 0; padding: 6px 2px 20px; display: grid; grid-auto-flow: column; grid-auto-columns: min(80vw, 420px); gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scroll-padding-inline: 2px; }
+.deck-strip li { scroll-snap-align: start; }
+.deck-strip a { display: block; border-radius: 14px; overflow: hidden; background: var(--card-on-alt, var(--card)); box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 10px 28px rgb(0 0 0 / .08); transition: transform .15s ease; }
+.deck-strip a:hover { transform: translateY(-2px); }
+.deck-strip a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.deck-strip img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+@media (prefers-reduced-motion: reduce) { .deck-strip a { transition: none; } .deck-strip a:hover { transform: none; } }
+@media print { .deck-strip { display: none; } }
+/* A section focused by an in-page link takes focus without a ring around the whole section. */
+section[tabindex="-1"]:focus { outline: none; }

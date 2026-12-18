@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Slides in Russian and English, 18 each, as PDF and PowerPoint with speaker
+  notes: `site/deck/`, shown on the site (a strip of previews, each opens its
+  page) and in both READMEs. One pptxgenjs script builds both languages from
+  `deck/facts.json`, where every figure names its source; `deck/render.py`
+  makes the PDFs and previews. See `deck/README.md`.
 - `mobiroute serve` and a `Dockerfile`: the engine as an HTTP JSON service on the
   standard library. `GET /healthz` for probes, `POST /v1/solve` (`alns`, `exact`
   or `auto`; `auto` returns the choice and its reason), `POST /v1/verify` for a
@@ -101,6 +106,14 @@
   market figures carry a source and a date, estimates are marked as such.
 
 ### Fixed
+- Site audit (`docs/site-audit.md`): the capabilities table now appears and
+  fits on phones, SVG text is at least 11 px, accessible names and chart
+  labels follow the page language, the live region announces results only,
+  wide tables show they scroll, animations pause off screen, in-page links
+  land at the section even past sections not yet laid out, touch icons, a
+  CSP, print styles and keyboard access to the price map.
+- The certificate figure in the README no longer draws its arrow through the
+  label of a node.
 - `vrp-solve --solver auto` sent a small day with driver rests, reload stops,
   time-of-day traffic or a shift paid from departure to return to the exact
   mode, which refuses those rules (`EXACT_REST_RULES_UNSUPPORTED`). Such a

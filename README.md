@@ -32,8 +32,23 @@ Rust и даёт ровно те же планы, что эталонная ре
 [![Rust](https://img.shields.io/badge/kernel-Rust%20%2B%20PyO3-orange.svg)](native/mobiroute_native)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/KonkovDV/SynAPS-MobiRoute/badge)](https://scorecard.dev/viewer/?uri=github.com/KonkovDV/SynAPS-MobiRoute)
+[![Презентация: PDF](https://img.shields.io/badge/%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F-PDF-B94A17.svg)](site/deck/SynAPS-MobiRoute.ru.pdf)
+[![Презентация: PowerPoint](https://img.shields.io/badge/%D0%BF%D1%80%D0%B5%D0%B7%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F-PPTX-1F6FCF.svg)](site/deck/SynAPS-MobiRoute.ru.pptx)
 
 ![Оптимальный план эталона Cordeau a2-16, проверенный верификатором](docs/img/a2-16-routes.svg)
+
+## Презентация
+
+[![Обложка презентации: «Маршруты для смешанного парка», 18 слайдов](site/deck/ru/01.webp)](site/deck/SynAPS-MobiRoute.ru.pdf)
+
+18 слайдов для встречи и рассылки: задача, доказательства, эффект, границы
+модели и пилот. У каждой цифры на слайде указан документ, где её можно
+проверить. [PDF](site/deck/SynAPS-MobiRoute.ru.pdf) ·
+[PowerPoint с заметками докладчика](site/deck/SynAPS-MobiRoute.ru.pptx) ·
+[English slides](site/deck/SynAPS-MobiRoute.en.pdf) ·
+[все слайды на сайте](https://konkovdv.github.io/SynAPS-MobiRoute/#deck).
+Обе версии собирает один скрипт из [deck/facts.json](deck/facts.json), как —
+в [deck/README.md](deck/README.md).
 
 ## Быстрый старт
 
@@ -409,7 +424,7 @@ LP-оценка по пулу из 1482 маршрутов: 26 843,80 RUB — п
   классов, у каждого одна задача: `Alns`, `LocalSearch`, `RouteMerger`,
   `TypeAssigner`, `Dispatcher`. Результат — план (`Solution`) и вердикт
   верификатора (`Verdict`), который от решателя не зависит.
-- 1084 теста, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
+- 1085 тестов, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
   сверяются с верификатором. Отдельный набор пытается сломать движок: NaN и
   бесконечности во входе, план с несуществующим типом машины или узлом,
   произвольные планы из чужой системы, входной файл с испорченным полем
@@ -456,9 +471,10 @@ LP-оценка по пулу из 1482 маршрутов: 26 843,80 RUB — п
 - Диспетчер заявок в течение дня ставит перерыв с учётом уже пройденного
   времени за рулём. Переоптимизация стартует с этого же счётчика, поэтому не
   предлагает порядок, законный только для свежего водителя; начатый перерыв
-  не переносится. OR-Tools такого дня не считает. День с пробками или
-  несколькими рейсами диспетчер отклоняет с кодом ошибки, а лимит поездки
-  нужно записать как срок доставки.
+  не переносится. Повторное решение через OR-Tools от дня с перерывами
+  отказывается: базовая линия OR-Tools перерывов водителя не ставит. День с
+  пробками или несколькими рейсами диспетчер отклоняет с кодом ошибки, а
+  лимит поездки нужно записать как срок доставки.
 - Нет запрета въезда по времени суток и многодневных рейсов с суточным
   отдыхом.
 

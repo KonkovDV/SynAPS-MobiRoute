@@ -704,7 +704,7 @@ class Deck {
         kicker: t("Точность", "Accuracy"),
         title: t(
           `На эталоне a2-16 ALNS за ${n(a.alns_s)} ${sec} находит оптимум, который CP-SAT доказывает за ${n(a.cpsat_s)} ${sec}`,
-          `On instance a2-16, ALNS finds in ${n(a.alns_s)} ${sec} the optimum that CP-SAT proves in ${n(a.cpsat_s)} ${sec}`,
+          `On instance a2-16, ALNS finds in ${n(a.alns_s)} ${sec} the optimum CP-SAT proves in ${n(a.cpsat_s)} ${sec}`,
         ),
         source: t(
           "docs/benchmarks/solver-lab-a2-16.md, exact-vs-alns.md · Cordeau a2-16 — эталон перевозки людей (DARP)",
@@ -903,8 +903,8 @@ class Deck {
         s,
         "chart head",
         t(
-          `Задачи Solomon с числом машин лучшего известного решения, из ${F.solomon.instances}, по ${f.seconds} с`,
-          `Solomon instances at the best known fleet size, of ${F.solomon.instances}, ${f.seconds} s each`,
+          `Сколько из ${F.solomon.instances} задач Solomon решено с числом машин лучшего известного решения, по ${f.seconds} с`,
+          `How many of ${F.solomon.instances} Solomon instances reach the best known fleet size, ${f.seconds} s each`,
         ),
         { x: MX, y: TOP, w: lw, h: 0.62, fontSize: 15, bold: true },
       );
@@ -912,7 +912,7 @@ class Deck {
         s,
         "solomon fleet",
         pres.ChartType.bar,
-        [{ name: t("Задачи", "Instances"), labels: ["SynAPS-MobiRoute", "PyVRP", "VROOM", "jsprit"], values: [f.engine, f.pyvrp, f.vroom, f.jsprit] }],
+        [{ name: t("Задачи", "Instances"), labels: ["MobiRoute", "PyVRP", "VROOM", "jsprit"], values: [f.engine, f.pyvrp, f.vroom, f.jsprit] }],
         {
           x: MX,
           y: 2.95,
@@ -1155,7 +1155,7 @@ class Deck {
         kicker: t("Эффект: рубли", "Effect: roubles"),
         title: t(
           `Модель на ${m.vehicles} машин: заявки за час до готовности груза дают ${n(r.m60[0], 1)}–${Math.round(r.m60[2])} млн ₽ в год`,
-          `In a ${m.vehicles}-vehicle model, orders an hour ahead are worth ${n(r.m60[0], 1)}–${Math.round(r.m60[2])} million roubles a year`,
+          `In a ${m.vehicles}-vehicle model, orders placed an hour ahead are worth ${n(r.m60[0], 1)}–${Math.round(r.m60[2])} million roubles a year`,
         ),
         source: t(
           "benchmark/effect.py; формула, ставки и их источники — docs/kamaz.md, раздел «Эффект в рублях»",
@@ -1319,8 +1319,8 @@ class Deck {
         {
           value: "CI",
           label: t(
-            "mypy --strict, ruff, clippy, CodeQL, pip-audit, cargo audit и gitleaks; Actions закреплены по SHA",
-            "mypy --strict, ruff, clippy, CodeQL, pip-audit, cargo audit and gitleaks; Actions pinned by SHA",
+            "mypy --strict, ruff, clippy, pip-audit, CodeQL, cargo audit и gitleaks; Actions закреплены по SHA",
+            "mypy --strict, ruff, clippy, pip-audit, CodeQL, cargo audit and gitleaks; Actions pinned by SHA",
           ),
         },
       ];
@@ -1511,7 +1511,7 @@ class Deck {
       );
       const ix = 7.75;
       const iw = W - MX - ix;
-      s.addShape(pres.ShapeType.rect, { objectName: `${s.key}: screenshot frame`, x: ix - 0.02, y: 2.28, w: iw + 0.04, h: (iw * 1350) / 2160 + 0.04, fill: { color: HEX.darkLine }, line: { type: "none" } });
+      s.addShape(pres.ShapeType.rect, { objectName: `${s.key}: screenshot frame`, x: ix - 0.02, y: 2.28, w: iw + 0.04, h: (iw * imageSize(path.join(ASSETS, `site.${this.lang}.jpg`)).h) / imageSize(path.join(ASSETS, `site.${this.lang}.jpg`)).w + 0.04, fill: { color: HEX.darkLine }, line: { type: "none" } });
       const shot = this.image(s, "site screenshot", path.join(ASSETS, `site.${this.lang}.jpg`), { x: ix, y: 2.3, w: iw }, t(
         "Первый экран сайта SynAPS-MobiRoute: заголовок «Маршруты для смешанного парка» и кнопки к примерам",
         "The first screen of the SynAPS-MobiRoute site: the heading ‘Routes for a mixed fleet’ and buttons to the examples",
@@ -1615,6 +1615,16 @@ class Deck {
 const SLOTS = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
 const DASHES = ["solid", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot"];
 
+// Typography that line breaking cannot be trusted with: a non-breaking space keeps a dash with the
+// word before it, a one-letter Russian word with the word after it, and a number with its unit.
+const UNIT = "(?:мс|с|км|ч|мин|млн|тыс|машин|машины|задач|заказов|маршрутов|раза|ms|s|km|h|min|million|vehicles|instances|orders|routes|times)";
+function nbsp(text) {
+  return text
+    .replace(/ (—|–) /g, "\u00a0$1 ")
+    .replace(/(^|[\s(«])([вксоуаиВКСОУАИ]) /gu, "$1$2\u00a0")
+    .replace(new RegExp(`(\\d) (?=${UNIT}(?![\\p{L}]))`, "gu"), "$1\u00a0");
+}
+
 async function applyTheme(file, theme) {
   const zip = await JSZip.loadAsync(fs.readFileSync(file));
   const part = "ppt/theme/theme1.xml";
@@ -1631,6 +1641,10 @@ async function applyTheme(file, theme) {
     if (bad) throw new Error(`${name}: <a:srgbClr val="${bad[1]}"> is not a hex colour; a scheme colour went to a hex-only option`);
     const dash = [...body.matchAll(/<a:prstDash val="([^"]*)"/g)].find((m) => !DASHES.includes(m[1]));
     if (dash) throw new Error(`${name}: <a:prstDash val="${dash[1]}"> is not a dash style`);
+    if (/^ppt\/slides\/slide\d+\.xml$/.test(name)) {
+      const typo = body.replace(/<a:t>([^<]*)<\/a:t>/g, (_, t) => `<a:t>${nbsp(t)}</a:t>`);
+      if (typo !== body) { body = typo; zip.file(name, body); }
+    }
     if (body.includes('<c:crossesAt val="autoZero"/>')) {
       body = body.replaceAll('<c:crossesAt val="autoZero"/>', '<c:crosses val="autoZero"/>');
       zip.file(name, body);

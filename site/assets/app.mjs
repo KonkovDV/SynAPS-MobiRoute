@@ -790,3 +790,48 @@ const boot = (els, href, start) => {
 boot([$("fleet"), $("dispatch"), $("bench")], "./vrp.mjs", (mod) => mod.initVrp(ctx));
 boot([$("sheets")], "./sheets.mjs", (mod) => mod.initSheets(ctx));
 boot([$("prices")], "./prices.mjs", (mod) => mod.initPrices(ctx));
+
+// In-page links. Sections lay out only as they come near (content-visibility), so the page grows
+// under a long scroll and the browser lands short of a far anchor. Land, then correct the landing
+// until the target holds still at the top; focus follows the link for keyboard and screen readers.
+const land = (el, smooth) => {
+  const root = document.documentElement;
+  const jump = () => {
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    el.scrollIntoView({ block: "start" });
+    root.style.scrollBehavior = prev;
+  };
+  let tries = 0;
+  let timer = 0;
+  const settle = () => {
+    clearTimeout(timer);
+    if (Math.abs(el.getBoundingClientRect().top - 12) > 2 && tries++ < 5) {
+      jump();
+      timer = setTimeout(settle, 150);
+    }
+  };
+  const glide = smooth && !reduce.matches;
+  if (glide) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  else jump();
+  if (glide && "onscrollend" in window) addEventListener("scrollend", settle, { once: true });
+  else timer = setTimeout(settle, glide ? 900 : 150);
+};
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[href^='#']");
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const el = a.hash.length > 1 && document.getElementById(decodeURIComponent(a.hash.slice(1)));
+  if (!el) return;
+  e.preventDefault();
+  if (location.hash !== a.hash) history.pushState(null, "", a.hash);
+  land(el, true);
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+});
+if (location.hash.length > 1) {
+  const el = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (el) {
+    if (document.readyState === "complete") land(el, false);
+    else addEventListener("load", () => land(el, false), { once: true });
+  }
+}
