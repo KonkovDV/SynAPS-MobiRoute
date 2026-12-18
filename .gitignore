@@ -30,3 +30,6 @@ native-dist/
 *.so
 *.dll
 *.pdb
+
+# deck builder
+deck/node_modules/
