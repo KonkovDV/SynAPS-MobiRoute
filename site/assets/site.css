@@ -662,3 +662,7 @@ p { hyphens: auto; }
 @media print { .deck-strip { display: none; } }
 /* A section focused by an in-page link takes focus without a ring around the whole section. */
 section[tabindex="-1"]:focus { outline: none; }
+/* The heading is sized by its own column, not the window: a wider serif (Georgia on Windows,
+   Noto Serif on Android) must still fit the longest word beside the route card. */
+.hero-copy { container-type: inline-size; }
+.hero-copy h1 { font-size: clamp(36px, 12.5cqi, 86px); }

@@ -151,9 +151,9 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender, legible, place, unit }, 
       const y = gTop + i * rowH + rowH / 2;
       const g = svgEl("g", { class: "gantt-row", tabindex: 0, role: "button" }, gantt);
       svgEl("rect", { class: "bg", x: 1.5, y: y - rowH / 2 + 1.5, width: GW - 3, height: rowH - 3, rx: 8 }, g);
-      const name = svgEl("text", { x: narrow ? 8 : 12, y: y - 1, "font-size": narrow ? 12 : 13, "font-weight": 700, fill: "var(--ink)" }, g);
+      const name = svgEl("text", { id: `gantt-${i}-name`, x: narrow ? 8 : 12, y: y - 1, "font-size": narrow ? 12 : 13, "font-weight": 700, fill: "var(--ink)" }, g);
       name.textContent = v.id;
-      const sub = svgEl("text", { class: "g-sub", x: narrow ? 8 : 12, y: y + 13, "font-size": 11, fill: "var(--muted)" }, g);
+      const sub = svgEl("text", { id: `gantt-${i}-sub`, class: "g-sub", x: narrow ? 8 : 12, y: y + 13, "font-size": 11, fill: "var(--muted)" }, g);
       const bars = svgEl("g", {}, g);
       g.addEventListener("click", () => select(i));
       g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } });
@@ -167,8 +167,8 @@ function sheets({ $, tr, lang, svgEl, reduce, rerender, legible, place, unit }, 
     rows.forEach((r, i) => {
       r.g.classList.toggle("on", i === sel);
       r.g.setAttribute("aria-pressed", String(i === sel));
-      // The name is the visible text, so speech input can say what it sees.
-      r.g.setAttribute("aria-label", `${vehicles[i].id} ${r.sub.textContent}`);
+      // The name is the visible text itself, so speech input can say what it sees.
+      r.g.setAttribute("aria-labelledby", `gantt-${i}-name gantt-${i}-sub`);
     });
   }
 
