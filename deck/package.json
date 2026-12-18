@@ -1,0 +1,17 @@
+{
+  "name": "synaps-mobiroute-deck",
+  "version": "0.7.1",
+  "private": true,
+  "description": "Builds the SynAPS-MobiRoute presentation (PowerPoint and PDF, Russian and English) from one script.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "render": "python3 render.py"
+  },
+  "dependencies": {
+    "jszip": "3.10.2",
+    "pptxgenjs": "4.0.1",
+    "qrcode": "1.5.4"
+  }
+}
