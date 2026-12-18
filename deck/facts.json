@@ -35,6 +35,7 @@
     "tests": {"value": {"fast_suite": 1088, "hypothesis": 17, "coverage_pct": 93, "mutations": 12}, "source": "README.md; tests/test_claims.py checks the count"},
     "pilot": {"value": {"weeks": 2, "days": 20, "shadow_weeks": [4, 6], "sigma_pct": 8, "delta_pct": 5}, "source": "docs/kamaz.md#пилот"},
     "auto_exact_orders": {"value": 16, "source": "README.md, docs/reading.md"},
-    "auto_budget_s": {"value": 10, "source": "README.md, docs/reading.md"}
+    "auto_budget_s": {"value": 10, "source": "README.md, docs/reading.md"},
+    "ups_orion": {"value": {"miles_m": 100, "gallons_m": 10, "years": 10}, "source": "UPS estimate for full deployment; INFORMS, ORION, Franz Edelman Award 2016; BSR case study"}
   }
 }
