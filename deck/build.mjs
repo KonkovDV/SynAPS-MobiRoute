@@ -187,7 +187,7 @@ class Deck {
         },
         {
           placeholder: {
-            options: { name: "title", type: "title", x: MX, y: 1.55, w: 6.7, h: 2.75, fontSize: 54, bold: true, color: C.background1, margin: 0, valign: "top", align: "left" },
+            options: { name: "title", type: "title", x: MX, y: 1.55, w: 6.7, h: 2.75, fontSize: 48, bold: true, color: C.background1, margin: 0, valign: "top", align: "left" },
             text: "",
           },
         },
@@ -583,8 +583,8 @@ class Deck {
         ),
       });
       const steps = [
-        [t("Вход", "Input"), t("Заказы, окна, груз, машины и смены: JSON, таблицы Excel или координаты", "Orders, windows, cargo, vehicles, shifts: JSON, Excel tables or coordinates")],
-        [t("Поиск", "Search"), t("ALNS на ядре Rust, точные CP-SAT и MIP, вставка заявок по ходу дня", "ALNS on a Rust kernel, exact CP-SAT and MIP, orders inserted during the day")],
+        [t("Вход", "Input"), t("Заказы, окна, груз, машины и смены: JSON, таблицы Excel или координаты", "Orders, windows, cargo, vehicles, shifts: JSON, Excel tables or\u00a0coordinates")],
+        [t("Поиск", "Search"), t("ALNS на ядре Rust, точные CP-SAT и MIP, вставка заявок по\u00a0ходу\u00a0дня", "ALNS on a Rust kernel, exact CP-SAT and MIP, orders inserted during the day")],
         [t("Проверка", "Check"), t("Верификатор заново считает время, груз, перерывы и стоимость", "The verifier recomputes times, loads, breaks and cost from scratch")],
         [t("Выход", "Output"), t("План, маршрутные листы, карта и вердикт с причинами в минутах", "A plan, route sheets, a map and a verdict with reasons in minutes")],
       ];
@@ -614,8 +614,8 @@ class Deck {
         s,
         "refusal",
         t(
-          "Незнакомое правило решатель не пропускает молча: он отказывается от задачи с кодом ошибки, и неверный план к диспетчеру не попадёт.",
-          "A solver never skips a rule it does not know: it refuses the instance with an error code, so a wrong plan never reaches the dispatcher.",
+          "Незнакомое правило не проходит молча: решатель отвечает кодом ошибки, а не неверным планом.",
+          "A solver never skips a rule it does not know: it answers with an error code, not a wrong plan.",
         ),
         { x: MX, y: 5.25, w: CW, h: 0.62, fontSize: 16, color: C.text1 },
       );
@@ -888,7 +888,7 @@ class Deck {
         },
       );
       const strip = [
-        [t(`${F.exact_match.alns_matches} из ${F.exact_match.instances}`, `${F.exact_match.alns_matches} of ${F.exact_match.instances}`), t("задач по 8 заказов: ALNS находит оптимум, доказанный CP-SAT", "8-order instances: ALNS finds the optimum CP-SAT proves")],
+        [t(`${F.exact_match.alns_matches} из ${F.exact_match.instances}`, `${F.exact_match.alns_matches} of ${F.exact_match.instances}`), t("задач по 8 заказов: ALNS находит оптимум, доказанный CP-SAT", "8-order instances: ALNS finds the optimum, proven by CP-SAT")],
         [t(`${F.selective_match.alns_matches} из ${F.selective_match.instances}`, `${F.selective_match.alns_matches} of ${F.selective_match.instances}`), t("если от части заказов выгоднее отказаться", "when dropping some orders pays")],
       ];
       const sw = (cw - 0.3) / 2;
@@ -937,34 +937,37 @@ class Deck {
           name: "Solomon",
           kind: t("VRPTW · окна", "VRPTW · time windows"),
           count: F.solomon.instances,
-          body: t(
-            `На всех ${F.solomon.at_reference_fleet} — число машин лучшего известного решения; медианный разрыв ${n(F.solomon.median_gap_pct, 1)}%, худший ${n(F.solomon.max_gap_pct, 1)}%`,
-            `All ${F.solomon.at_reference_fleet} at the best known fleet size; median gap ${n(F.solomon.median_gap_pct, 1)}%, worst ${n(F.solomon.max_gap_pct, 1)}%`,
-          ),
+          body: [
+            t(`На всех ${F.solomon.at_reference_fleet} — число машин лучшего известного решения`, `All ${F.solomon.at_reference_fleet} at the best known fleet size`),
+            t(
+              `Медианный разрыв ${n(F.solomon.median_gap_pct, 1)}%, худший ${n(F.solomon.max_gap_pct, 1)}%`,
+              `Median gap ${n(F.solomon.median_gap_pct, 1)}%, worst ${n(F.solomon.max_gap_pct, 1)}%`,
+            ),
+          ],
         },
         {
           name: "Cordeau",
           kind: t("DARP · перевозка людей", "DARP · passenger trips"),
           count: F.cordeau.instances,
-          body: t(
-            `Опубликованный оптимум на ${F.cordeau.matched_reference} задачах; средний разрыв ${n(F.cordeau.mean_gap_pct, 1)}%`,
-            `The published optimum on ${F.cordeau.matched_reference} instances; mean gap ${n(F.cordeau.mean_gap_pct, 1)}%`,
-          ),
+          body: [
+            t(`Опубликованный оптимум на ${F.cordeau.matched_reference} задачах`, `The published optimum on ${F.cordeau.matched_reference} instances`),
+            t(`Средний разрыв ${n(F.cordeau.mean_gap_pct, 1)}%`, `Mean gap ${n(F.cordeau.mean_gap_pct, 1)}%`),
+          ],
         },
         {
           name: "Sartori–Buriol",
           kind: t("PDPTW · забор и доставка", "PDPTW · pickup and delivery"),
           count: F.sartori_buriol.instances,
-          body: t(
-            `${F.sartori_buriol.at_reference_fleet} — с числом машин лучшего известного решения; медианный разрыв ${n(F.sartori_buriol.median_gap_pct)}%`,
-            `${F.sartori_buriol.at_reference_fleet} at the best known fleet size; median gap ${n(F.sartori_buriol.median_gap_pct)}%`,
-          ),
+          body: [
+            t(`${F.sartori_buriol.at_reference_fleet} — с числом машин лучшего известного решения`, `${F.sartori_buriol.at_reference_fleet} at the best known fleet size`),
+            t(`Медианный разрыв ${n(F.sartori_buriol.median_gap_pct)}%`, `Median gap ${n(F.sartori_buriol.median_gap_pct)}%`),
+          ],
         },
         {
           name: "Li & Lim",
           kind: t("PDPTW · забор и доставка", "PDPTW · pickup and delivery"),
           count: F.lilim.instances,
-          body: t("Совпадает с лучшим известным решением", "Matches the best known solution"),
+          body: [t("Совпадает с лучшим известным решением", "Matches the best known solution")],
         },
       ];
       const fw = (CW - 3 * 0.3) / 4;
@@ -982,7 +985,12 @@ class Deck {
           ],
           { x: x + 0.25, y: TOP + 0.98, w: fw - 0.5, h: 0.7, valign: "bottom" },
         );
-        this.text(s, `family ${i + 1} body`, f.body, { x: x + 0.25, y: TOP + 1.82, w: fw - 0.5, h: 1.42, color: C.text1 });
+        // The fact first, then the gap behind it, quieter and in a paragraph of its own.
+        const body = f.body.map((text, k) => ({
+          text,
+          options: { color: k ? C.text2 : C.text1, fontSize: k ? 13 : 14, breakLine: k < f.body.length - 1, paraSpaceBefore: k ? 6 : 0 },
+        }));
+        this.text(s, `family ${i + 1} body`, body, { x: x + 0.25, y: TOP + 1.82, w: fw - 0.5, h: 1.42 });
       });
       this.badge(s, "verified mark", "✓", MX, 5.95, { size: 0.42, fill: C.accent3 });
       this.text(
@@ -1137,7 +1145,7 @@ class Deck {
         [t("Несколько рейсов за смену", "Several trips per shift"), [Y, t("вручную", "by hand"), N, Y, Y]],
         [t("Перерыв водителя", "The driver's break"), [Y, Y, Y, "Enterprise", N]],
         [t("Пробки по часам суток", "Rush hours by time of day"), [Y, N, N, N, Y]],
-        [t("Доказанный оптимум на той же модели", "A proven optimum on the same model"), [Y, N, N, N, N]],
+        [t("Доказанный оптимум на\u00a0той\u00a0же\u00a0модели", "A proven optimum on the same model"), [Y, N, N, N, N]],
         [t("Проверка плана с сертификатом «почему нельзя»", "A plan check with a ‘why not’ certificate"), [Y, N, N, N, N]],
         [t("Лицензия", "Licence"), ["MIT", "Apache-2.0", "BSD-2", "MIT", t("сервис", "service")]],
       ];
@@ -1215,7 +1223,7 @@ class Deck {
         h: 2.0,
         value: `<${NBSP}${n(F.dispatch_p95_ms)}${NBSP}${t("мс", "ms")}`,
         label: t(
-          `на ответ по новой заявке в 95% случаев; пересчёт OR-Tools — ${n(F.ortools_resolve_p95_s)}${NBSP}с`,
+          `на ответ по новой заявке в 95% случаев, а пересчёт в OR-Tools занимает ${n(F.ortools_resolve_p95_s)}${NBSP}с`,
           `to answer a new order in 95% of cases; an OR-Tools re-solve takes ${n(F.ortools_resolve_p95_s)}${NBSP}s`,
         ),
       });
@@ -1318,7 +1326,7 @@ class Deck {
         "caveat",
         t(
           `* За 120 минут решения фиксируются слишком рано: выполненных заявок на ${this.range(F.late_fewer_orders)} меньше. Рабочая точка — 30–60 минут или план смены.`,
-          `* At 120 minutes decisions are fixed too early: ${this.range(F.late_fewer_orders)} fewer orders are served. The working point is 30–60 minutes or a shift plan.`,
+          `* At 120 minutes decisions are fixed too early: ${this.range(F.late_fewer_orders)} fewer orders are served. The working point is a shift plan or orders 30–60 minutes ahead.`,
         ),
         { x: rx, y: 5.8, w: rw, h: 0.8, fontSize: 12, color: C.text2 },
       );
@@ -1554,7 +1562,7 @@ class Deck {
         [
           cell(t("Режим труда водителя в самой модели", "Drivers' working time inside the model"), { bold: true }),
           cell(t("Goel 2009; Goel, Vidal 2014: регламент ЕС 561/2006", "Goel 2009; Goel, Vidal 2014: EU Regulation 561/2006")),
-          cell(t("Перерыв 45 мин после 4,5 ч за рулём, в том числе 15 + 30, — по 561/2006 и приказу № 160", "A 45-min break after 4.5 h at the wheel, split 15 + 30 too, per 561/2006 and Russian order 160")),
+          cell(t("Перерыв 45 мин после 4,5 ч за рулём, можно 15 + 30 — по 561/2006 и приказу № 160", "A 45-min break after 4.5 h at the wheel, split 15 + 30 too, per 561/2006 and Russian order 160")),
         ],
         [
           cell(t("Внедрение по шагам с измерением", "Step-by-step rollout with measurement"), { bold: true }),
@@ -1674,7 +1682,7 @@ class Deck {
             "Утренний план, заявки по ходу дня, маршрутные листы и цены заказов.",
             "The morning plan, orders during the day, route sheets and order prices.",
           ),
-          t(`После теневого режима на ${this.range(sh)} недель и чередования смен`, `After a ${this.range(sh)}-week shadow mode and alternating shifts`),
+          t(`После ${this.range(sh)} недель теневого режима и чередования смен`, `After a ${this.range(sh)}-week shadow mode and alternating shifts`),
         ],
       ];
       const pw = (CW - 2 * 0.3) / 3;
@@ -1807,8 +1815,8 @@ class Deck {
         kicker: t("Дальше", "Next"),
         title: t("Любую цифру из презентации можно проверить самому", "Every figure in this deck can be checked on your own"),
         notes: t(
-          "Всё открыто, и проверка не требует ни звонка, ни NDA. Сайт показывает всё в браузере: проверку маршрута, маршрутные листы, цены заказов и сравнения. docs/reading.md за пять минут объясняет, какое решение принимает программа, какой метод когда и где проходят границы модели. Одна команда строит маршрутные листы синтетического дня на своём компьютере. QR-код ведёт на сайт, там же эта презентация в PDF и PowerPoint.",
-          "Everything is open, and checking it takes neither a call nor an NDA. The site shows it all in a browser: checking a route, route sheets, order prices and comparisons. docs/reading.md explains in five minutes what the program decides, which method to use when and where the model ends. One command builds the route sheets of the synthetic day on your own computer. The QR code leads to the site, which also holds this deck as PDF and PowerPoint.",
+          "Всё открыто, и проверка не требует ни звонка, ни NDA. Сайт показывает всё в браузере: проверку маршрута, маршрутные листы, цены заказов и сравнения. docs/reading.md за пять минут объясняет, какое решение принимает программа, какой метод когда и что покрывает модель. Одна команда строит маршрутные листы синтетического дня на своём компьютере. QR-код ведёт на сайт, там же эта презентация в PDF и PowerPoint.",
+          "Everything is open, and checking it takes neither a call nor an NDA. The site shows it all in a browser: checking a route, route sheets, order prices and comparisons. docs/reading.md explains in five minutes what the program decides, which method to use when and what the model covers. One command builds the route sheets of the synthetic day on your own computer. The QR code leads to the site, which also holds this deck as PDF and PowerPoint.",
         ),
       });
       const rows = [
@@ -1824,7 +1832,7 @@ class Deck {
           body: [
             
             { text: "docs/reading.md", options: { color: C.accent5, hyperlink: { url: LINK.reading, tooltip: "docs/reading.md" } } },
-            { text: t(" — какое решение принимает программа, какой метод когда и где границы модели", ": what the program decides, which method to use when and where the model ends"), options: { color: C.accent6 } },
+            { text: t(" — какое решение принимает программа, какой метод когда и что покрывает модель", ": what the program decides, which method to use when and what the model covers"), options: { color: C.accent6 } },
           ],
         },
         {
@@ -1993,14 +2001,42 @@ class Deck {
 const SLOTS = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
 const DASHES = ["solid", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot"];
 
-// Typography that line breaking cannot be trusted with: a non-breaking space keeps a dash with the
-// word before it, a one-letter Russian word with the word after it, and a number with its unit.
-const UNIT = "(?:мс|с|км|ч|мин|млн|тыс|машин|машины|задач|заказов|маршрутов|раза|ms|s|km|h|min|million|vehicles|instances|orders|routes|times)";
+// Typography that line breaking cannot be trusted with. A non-breaking space keeps a dash with the
+// word before it; a one-letter word, a short Russian preposition or particle and the English article
+// with the word after it, and «же», «ли», «бы» with the word before; a number with its unit and
+// «12 of 18» in one piece; and the phrases in GLUE, where a break would leave one short word alone
+// on the last line of a box.
+const UNIT = [
+  "мс", "с", "км", "ч", "мин", "минут", "минуты", "млн", "тыс", "машин", "машины", "задач", "задачах",
+  "заказов", "маршрутов", "раза", "недель", "случаев", "случайных",
+  "ms", "s", "km", "h", "min", "minutes", "million", "thousand", "vehicles", "instances", "orders",
+  "routes", "times", "random",
+].join("|");
+const SHORT_RU = "в|к|с|о|у|а|и|на|по|до|из|от|за|об|во|со|ко|не|ни";
+const GLUE = [
+  "mixed fleet", "fleet size", "driver's break", "orders pays", "order prices",
+  "without idling", "Gantt chart", "VRPTW track", "the result", "the model", "error code",
+  "and Docker", "come from?", "the baseline", "small instances", "as before", "B_v − B_u ≤ w", "15 + 30",
+  "два рейса", "трёх дней", "без простоя", "ловят тесты", "самой модели", "чужой план?",
+  "ним совпал", "известным решением", "как прежде",
+].map((phrase) => [xmlText(phrase), xmlText(phrase).replaceAll(" ", "\u00a0")]);
+
+function xmlText(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("'", "&apos;").replaceAll('"', "&quot;");
+}
+
 function nbsp(text) {
-  return text
+  let out = text
     .replace(/ (—|–) /g, "\u00a0$1 ")
-    .replace(/(^|[\s(«])([вксоуаиВКСОУАИ]) /gu, "$1$2\u00a0")
-    .replace(new RegExp(`(\\d) (?=${UNIT}(?![\\p{L}]))`, "gu"), "$1\u00a0");
+    .replace(new RegExp(`(?<=^|[\\s(«])(${SHORT_RU}) `, "giu"), "$1\u00a0")
+    .replace(/ (же|ли|бы)(?=$|[\s.,;:!?»)])/gu, "\u00a0$1")
+    .replace(/(?<=^|[\s(‘])(an?) (?=[\p{L}\d‘])/giu, "$1\u00a0")
+    .replace(/(\d) (of|из) (?=\d)/gu, "$1\u00a0$2\u00a0")
+    .replace(/№ (?=\d)/gu, "№\u00a0")
+    .replace(/(?<=^|\s)(gap|worst|разрыв|худший) (?=\d)/gu, "$1\u00a0")
+    .replace(new RegExp(`(\\d%?) (?=(?:${UNIT})(?![\\p{L}]))`, "gu"), "$1\u00a0");
+  for (const [plain, glued] of GLUE) out = out.replaceAll(plain, glued);
+  return out;
 }
 
 async function applyTheme(file, theme) {

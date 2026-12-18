@@ -16,6 +16,7 @@ import os
 import queue
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -454,6 +455,32 @@ def test_protocol_errors_answer_in_json(
     assert head["Content-Type"] == "application/json; charset=utf-8"
     if status == 405:
         assert head["Allow"] == ", ".join(service.ROUTES[path])
+
+
+def test_a_client_still_sending_a_refused_body_reads_the_answer(url: str) -> None:
+    """The server answers 411 on the headers alone and then keeps reading.
+
+    A client that is still sending the chunked body after the answer is out
+    must not get a reset: the late bytes are read and dropped, and the
+    connection ends with an orderly close.
+    """
+    address = urlsplit(url)
+    with socket.create_connection((address.hostname, address.port), timeout=10) as sock:
+        sock.sendall(b"POST /v1/solve HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\n")
+        answer = b""
+        while b"\r\n\r\n" not in answer:
+            answer += sock.recv(65536)
+        assert b" 411 " in answer.split(b"\r\n", 1)[0]
+        # A socket the server had closed would answer the late body with a
+        # reset, and the second write below would fail.
+        time.sleep(0.2)
+        sock.sendall(b"2\r\n{}\r\n")
+        time.sleep(0.2)
+        sock.sendall(b"0\r\n\r\n")
+        sock.shutdown(socket.SHUT_WR)
+        while chunk := sock.recv(65536):
+            answer += chunk
+    assert json.loads(answer.split(b"\r\n\r\n", 1)[1]) == {"error": "LENGTH_REQUIRED"}
 
 
 def test_a_bug_answers_internal_and_logs_the_traceback(

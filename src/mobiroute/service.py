@@ -42,6 +42,7 @@ import contextlib
 import json
 import math
 import signal
+import socket
 import socketserver
 import sys
 import threading
@@ -99,6 +100,12 @@ CODE_LENGTH = 500
 MAX_SOLVES = 4
 #: Seconds a client told ``BUSY`` is asked to wait before trying again.
 RETRY_AFTER = 1
+#: After its answer the server reads for up to this many seconds and bytes
+#: before it closes the connection (a lingering close, RFC 9112, section
+#: 9.6): a client still sending a body the answer refused, chunked or over
+#: the size limit, then reads the answer instead of a reset.
+LINGER_SECONDS = 2.0
+LINGER_BYTES = 1 << 20
 
 SOLVE_FIELDS = frozenset({"instance", "solver", "time_limit", "iterations", "seed"})
 VERIFY_FIELDS = frozenset({"instance", "plan", "lang"})
@@ -618,6 +625,22 @@ class _Server(ThreadingHTTPServer):
         with self._idle:
             while self._busy > 0:
                 self._idle.wait()
+
+    def shutdown_request(self, request: Any) -> None:
+        # The answer is out: stop writing, then read and drop what the client
+        # still sends before closing. Closing with unread bytes would send a
+        # reset, and the client would lose the answer it had not read yet.
+        with contextlib.suppress(OSError):
+            request.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + LINGER_SECONDS
+            left = LINGER_BYTES
+            while left > 0 and (wait := deadline - time.monotonic()) > 0:
+                request.settimeout(wait)
+                chunk = request.recv(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        self.close_request(request)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # Reached when a connection fails before a request is read: a load

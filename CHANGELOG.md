@@ -112,6 +112,12 @@
   market figures carry a source and a date, estimates are marked as such.
 
 ### Fixed
+- `mobiroute serve` closes a connection with a lingering close: after the
+  answer it reads and drops what the client still sends, for up to 2 s and
+  1 MiB. A client still sending a refused body (`411` for a chunked body,
+  `413` over `--max-body`) used to lose the answer to a reset about once in
+  30 requests (97 broken pipes in 3000); now it reads the answer. A test
+  sends the body after the answer and expects an orderly close.
 - Site audit (`docs/site-audit.md`): the capabilities table now appears and
   fits on phones, SVG text is at least 11 px, accessible names and chart
   labels follow the page language, the live region announces results only,
@@ -216,6 +222,15 @@
   site and both READMEs lead with what the engine does and name the rest as
   scope or roadmap; on the site the list under the reproducibility section is
   «Как читать цифры» / «How to read the figures».
+- `docs/reading.md`, `docs/requirements.md` and `docs/industrial-transport.md`
+  name what is not in the model yet as the next step: the requirement status
+  «нет» is now «следующий шаг», every such row names its first step, and the
+  reading guide points to «Область применения» for what the model covers
+  today and what the roadmap adds.
+- Slides: a short Russian preposition or particle, the English article, a
+  number and its unit, «12 of 18» and «15 + 30» no longer split at a line
+  end; the cover title fits two lines in both languages; the benchmark cards
+  give the fact first and the gap below it, quieter.
 - `docs/kamaz.md` after an open-source review: the rouble effect is called
   the model's value of early order information, with units for any fleet and
   no comparison to NefAZ's fleet (its 150 units include cranes and forklifts);

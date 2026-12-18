@@ -9,7 +9,7 @@ many minutes are missing.
 
 For a five-minute read, start with [docs/reading.md](docs/reading.md): the
 decision the program makes, which method suits the size of the problem and
-the time allowed for an answer, and where the model's boundaries lie.
+the time allowed for an answer, and what the model covers.
 The page is in Russian, with a short English summary at the end. It also
 works through a synthetic plant shift (seed 11): 134 of 140 orders are served
 when they arrive during the day, and 138 of 140 when all of them are known in
@@ -433,7 +433,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 1091 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1092 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
@@ -503,7 +503,7 @@ The documents grouped by reader, with links to both languages, are in
 
 | Document | About |
 | --- | --- |
-| [docs/reading.md](docs/reading.md) | a five-minute read: the decision, which method to use when, the synthetic plant shift, what the repository does not contain (Russian, English summary) |
+| [docs/reading.md](docs/reading.md) | a five-minute read: the decision, which method to use when, the synthetic plant shift, what the model covers (Russian, English summary) |
 | [docs/investor.md](docs/investor.md) | an investor's note: the problem the engine solves, why to start with plan verification, sourced market figures, risks (Russian, English summary) |
 | [docs/kamaz.md](docs/kamaz.md) | KAMAZ Digital and «Chelnok»: the effect ladder, a rouble model on public prices, what the platform team gets, a two-week pilot (Russian) |
 | [docs/requirements.md](docs/requirements.md) | 52 requirements of demand-responsive transport from Chelnok's public pages and the rules: what the model sets, what its fields express, what comes next (Russian, English summary) |

@@ -35,9 +35,11 @@ python3 deck/render.py
 - На слайде ровно то, что доказано. Те же запреты, что для README и сайта,
   проверяет `tests/test_claims.py`.
 - После сборки каждый слайд проверяется на глаз в PDF. Неразрывные пробелы
-  ставит сам `build.mjs`: тире не переносится в начало строки, однобуквенный
-  предлог не остаётся в конце строки, число не отрывается от единицы
-  измерения.
+  ставит сам `build.mjs`: тире не переносится в начало строки, короткие
+  предлоги и частицы («в», «на», «не») и английский артикль не остаются в
+  конце строки, число не отрывается от единицы измерения, «12 из 18» и
+  «15 + 30» не разрываются. Пары слов, где перенос оставил бы одно короткое
+  слово на последней строке, перечислены в списке `GLUE`.
 
 ---
 
@@ -47,3 +49,8 @@ python3 deck/render.py
 tagged PDFs with a bookmark per slide and the WebP previews the site shows.
 A figure is changed in its source document and in `facts.json`, never on a
 slide; every path in a slide's source line links to the file on GitHub.
+`build.mjs` sets the non-breaking spaces itself: a dash never starts a line,
+short Russian prepositions and particles and the English article stay with
+the next word, a number stays with its unit, and «12 of 18» or «15 + 30»
+never splits; word pairs that would leave one short word alone on a last line
+are listed in `GLUE`.

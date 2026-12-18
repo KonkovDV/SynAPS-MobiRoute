@@ -1,7 +1,7 @@
 # Как читать этот репозиторий
 
 За несколько минут этот текст показывает, какое решение принимает
-программа, какой метод когда работает и где проходят границы модели. Формулы — в
+программа, какой метод когда работает и что покрывает модель. Формулы — в
 [постановке](mathematical-formulation.ru.md), команды — в [README](../README.md).
 
 Данных заказчика в репозитории нет: все расчёты сделаны на открытых
@@ -116,22 +116,22 @@
    колонка: все заявки известны с утра, ALNS на 5000 итерациях.
 4. [Постановка](mathematical-formulation.ru.md) — если нужна математика, а не
    пересказ.
-5. [Ограничения](limitations.ru.md) — полный список того, что модель пока не
-   умеет.
+5. [Область применения](limitations.ru.md) — что модель покрывает сегодня и что
+   дальше в плане развития.
 
 ## English
 
-The program decides which vehicle takes which order, in which order and at
-what time, and a separate program checks that the trip can be driven. If it
-cannot, the check names the conflicting rules and the minutes missing. The
-repository is public benchmarks plus synthetic days. It is not affiliated
-with KAMAZ Digital or any other company named in the docs, and it has not
-been run on a customer's data or put into a carrier's operation. The table
-above maps the public job description of KAMAZ Digital's algorithmic
-programmer role (Saint Petersburg, hybrid; published on hh.ru on
-10 November 2026, retold on h.careers, read on 15 November 2026) onto files
-in this repository. `vrp-solve --solver auto` picks the method by size,
-budget and the rules of the day, `vrp-compare` tests methods against each other on the same days,
+The program decides which vehicle takes which order, in which order and at what
+time, and a separate program checks that the trip can be driven. If it cannot,
+the check names the conflicting rules and the minutes missing. The repository
+is public benchmarks plus synthetic days, and one command reproduces every
+figure; a carrier's own days come with a pilot. It is not affiliated with KAMAZ
+Digital or any other company named in the docs. The table above maps the public
+job description of KAMAZ Digital's algorithmic programmer role (Saint
+Petersburg, hybrid; published on hh.ru on 10 November 2026, retold on
+h.careers, read on 15 November 2026) onto files in this repository.
+`vrp-solve --solver auto` picks the method by size, budget and the rules of the
+day, `vrp-compare` tests methods against each other on the same days,
 `vrp-import` reads days from CSV, `mobiroute serve` is the HTTP service, and
-[requirements.md](requirements.md) maps 52 public product requirements onto
-the model.
+[requirements.md](requirements.md) maps 52 public product requirements onto the
+model.

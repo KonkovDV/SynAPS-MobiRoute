@@ -304,6 +304,7 @@ code is the library's own, the one the CLI prints
 | arcs of the exact model | 200 000 (CP-SAT took about 4 KB per arc) | `413 TOO_LARGE:exact` |
 | stops in a plan to verify | the places of the day | `413 TOO_LARGE` |
 | silent connection | 30 s | the connection is closed |
+| body still arriving after the answer | 2 s, 1 MiB | read and dropped before the connection closes, so a client still sending a refused body (chunked, or over `--max-body`) reads the answer, not a reset |
 
 ### Time and memory
 
