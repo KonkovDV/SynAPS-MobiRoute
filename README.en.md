@@ -35,8 +35,23 @@ verifier recomputes every plan, wherever it comes from.
 [![Rust](https://img.shields.io/badge/kernel-Rust%20%2B%20PyO3-orange.svg)](native/mobiroute_native)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/KonkovDV/SynAPS-MobiRoute/badge)](https://scorecard.dev/viewer/?uri=github.com/KonkovDV/SynAPS-MobiRoute)
+[![Slides: PDF](https://img.shields.io/badge/slides-PDF-B94A17.svg)](site/deck/SynAPS-MobiRoute.en.pdf)
+[![Slides: PowerPoint](https://img.shields.io/badge/slides-PPTX-1F6FCF.svg)](site/deck/SynAPS-MobiRoute.en.pptx)
 
 ![Verified optimal plan for the Cordeau a2-16 instance](docs/img/a2-16-routes.svg)
+
+## Slides
+
+[![Cover of the deck: ‘Routes for a mixed fleet’, 18 slides](site/deck/en/01.webp)](site/deck/SynAPS-MobiRoute.en.pdf)
+
+Eighteen slides for a meeting or a send-out: the problem, the evidence, the
+effect, the model's limits and the pilot. Every figure on a slide names the
+document that checks it. [PDF](site/deck/SynAPS-MobiRoute.en.pdf) ·
+[PowerPoint with speaker notes](site/deck/SynAPS-MobiRoute.en.pptx) ·
+[Russian slides](site/deck/SynAPS-MobiRoute.ru.pdf) ·
+[all slides on the site](https://konkovdv.github.io/SynAPS-MobiRoute/?lang=en#deck).
+One script builds both languages from [deck/facts.json](deck/facts.json); see
+[deck/README.md](deck/README.md).
 
 ## Quick start
 
@@ -415,7 +430,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 1084 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1085 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
@@ -466,9 +481,10 @@ truck 2,160. Details are in the
 - The live dispatcher plans drivers' breaks from the driving already done.
   Re-optimisation starts from the same counter, so it does not propose an
   order of stops that only a fresh driver could drive, and a break already
-  begun is not moved. OR-Tools does not run on a day with breaks. The
-  dispatcher refuses a day with rush hours or several trips with an error
-  code, and a ride limit has to be written as a delivery deadline.
+  begun is not moved. The OR-Tools re-solve policy refuses a day with
+  breaks, because the OR-Tools baseline does not schedule drivers' breaks.
+  The dispatcher refuses a day with rush hours or several trips with an
+  error code, and a ride limit has to be written as a delivery deadline.
 - There are no time-of-day truck bans and no multi-day trips with daily rest.
 
 The full list and the roadmap are in [docs/limitations.md](docs/limitations.md).

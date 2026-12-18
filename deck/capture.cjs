@@ -33,7 +33,6 @@ async function svgPng(page, file, out, scheme, crop, clear = false) {
   await svgPng(page, "docs/img/a2-16-routes.svg", "routes-light.png", "light", map, true);
   await svgPng(page, "docs/img/a2-16-routes.svg", "routes-dark.png", "dark", map, true);
   for (const [lang, suffix] of [["ru", ""], ["en", ".en"]]) {
-    await svgPng(page, `docs/img/certificate${suffix}.svg`, `certificate.${lang}.png`, "light");
     await svgPng(page, `docs/img/chelny-sheets${suffix}.svg`, `sheets.${lang}.png`, "light");
   }
   if (SITE) {
@@ -42,7 +41,8 @@ async function svgPng(page, file, out, scheme, crop, clear = false) {
       const p = await ctx.newPage();
       await p.goto(SITE + (lang === "en" ? "?lang=en" : ""), { waitUntil: "load" });
       await p.waitForTimeout(1500);
-      await p.screenshot({ path: path.join(OUT, `site.${lang}.jpg`), type: "jpeg", quality: 84 });
+      // The first screen down to the hero buttons; the row of figures below it would be cut.
+      await p.screenshot({ path: path.join(OUT, `site.${lang}.jpg`), type: "jpeg", quality: 84, clip: { x: 0, y: 0, width: 1440, height: 840 } });
       console.log(`site.${lang}.jpg`);
       await ctx.close();
     }

@@ -1,0 +1,46 @@
+# Презентация
+
+Русская и английская версии собираются одним скриптом из одних и тех же
+чисел. Готовые файлы лежат в `site/deck/`: их показывают README, сайт и
+GitHub Pages.
+
+| Файл | Что делает |
+|---|---|
+| [facts.json](facts.json) | Все числа слайдов; у каждого указан документ, откуда оно взято |
+| [build.mjs](build.mjs) | Собирает `site/deck/SynAPS-MobiRoute.{ru,en}.pptx` на pptxgenjs: тема, макеты, разделы, заметки докладчика, подписи к картинкам |
+| [render.py](render.py) | Делает из PPTX файл PDF (LibreOffice) и превью слайдов WebP для сайта |
+| [capture.cjs](capture.cjs) | Готовит картинки в `assets/` из рисунков репозитория и снимка сайта |
+
+## Как пересобрать
+
+```bash
+cd deck && npm ci && npm run build && cd ..
+```
+
+```bash
+python3 deck/render.py
+```
+
+`render.py` вызывает `soffice`; другую команду можно передать в переменной
+`SOFFICE`. Картинки в `assets/` нужно обновлять, только если изменились
+рисунки в `docs/img/` или сайт. Порядок запуска описан в начале
+[capture.cjs](capture.cjs).
+
+## Правила
+
+- Число меняется в документе-источнике и в `facts.json`, а не на слайде.
+  Заголовок слайда — это вывод, а не тема. Внизу слайда указан источник.
+- Никаких обещаний сильнее доказанного. Те же запреты, что для README и сайта,
+  проверяет `tests/test_claims.py`.
+- После сборки каждый слайд проверяется на глаз в PDF. Неразрывные пробелы
+  ставит сам `build.mjs`: тире не переносится в начало строки, однобуквенный
+  предлог не остаётся в конце строки, число не отрывается от единицы
+  измерения.
+
+---
+
+**English.** One script builds the Russian and English decks from
+`facts.json`, where every figure names its source document. Run
+`npm ci && npm run build` in `deck/`, then `python3 deck/render.py` for the
+PDFs and the WebP previews the site shows. A figure is changed in its source
+document and in `facts.json`, never on a slide.
