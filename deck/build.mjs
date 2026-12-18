@@ -1108,8 +1108,8 @@ class Deck {
           valAxisMaxVal: 27,
           layout: { x: 0.42, y: 0.02, w: 0.56, h: 0.96 },
           altText: t(
-            `Сокращение пробега: ${steps.map(([label, v]) => `${label.replace("*", "")} ${n(v, 1)}%`).join(", ")}`,
-            `Distance saved: ${steps.map(([label, v]) => `${label.replace("*", "")} ${n(v, 1)}%`).join(", ")}`,
+            `Сокращение пробега: ${steps.map(([label, v]) => `${label.replaceAll("*", "")} ${n(v, 1)}%`).join(", ")}`,
+            `Distance saved: ${steps.map(([label, v]) => `${label.replaceAll("*", "")} ${n(v, 1)}%`).join(", ")}`,
           ),
         },
       );
