@@ -1970,7 +1970,7 @@ class Deck {
         [t("Эталон", "Benchmark"), t("Открытая задача из литературы с опубликованным лучшим известным решением.", "A public instance from the literature with a published best known solution.")],
         [t("Разрыв", "Gap"), t("На сколько процентов план дороже лучшего известного решения.", "How much more a plan costs than the best known solution, in per cent.")],
         ["VRPTW, PDPTW, DARP", t("Развоз с окнами; забор и доставка в одном рейсе; перевозка людей с лимитом времени в пути.", "Delivery with time windows; pickup and delivery on one trip; passenger trips with a ride-time limit.")],
-        [t("LP-оценка", "LP bound"), t("Нижняя граница стоимости: дешевле план из данного набора маршрутов не бывает.", "A lower bound on cost: no plan built from a given set of routes can be cheaper.")],
+        [t("LP-оценка", "LP bound"), t("Нижняя граница стоимости: из заданного набора маршрутов дешевле плана не собрать.", "A lower bound on cost: no plan built from a given set of routes can be cheaper.")],
         [t("Порожний пробег", "Empty running"), t("Километры без груза: от выгрузки до следующей погрузки.", "Kilometres driven without cargo, from a drop to the next pickup.")],
         [t("Теневой режим", "Shadow mode"), t("Движок планирует рядом с диспетчером на тех же заявках, а парк работает как прежде.", "The engine plans alongside the dispatcher on the same orders while the fleet works as before.")],
       ];

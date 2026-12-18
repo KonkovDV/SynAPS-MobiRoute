@@ -230,7 +230,8 @@
 - Slides: a short Russian preposition or particle, the English article, a
   number and its unit, «12 of 18» and «15 + 30» no longer split at a line
   end; the cover title fits two lines in both languages; the benchmark cards
-  give the fact first and the gap below it, quieter.
+  show the result first and the gap under it in smaller type; the glossary
+  defines the LP bound in plain Russian.
 - `docs/kamaz.md` after an open-source review: the rouble effect is called
   the model's value of early order information, with units for any fleet and
   no comparison to NefAZ's fleet (its 150 units include cranes and forklifts);
