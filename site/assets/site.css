@@ -159,6 +159,8 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
 #sense .fine { margin-top: 22px; max-width: 68em; }
 .link { display: inline-block; margin-top: 16px; padding: 2px 0; font-weight: 600; text-decoration: none; }
 .link:hover { text-decoration: underline; }
+/* A link that ends a sentence of a note stays on its line: no top margin to open a gap. */
+.fine > span + .link { margin-top: 0; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 40px; align-items: start; }
 @media (max-width: 900px) { .grid3, .grid2 { grid-template-columns: minmax(0, 1fr); } }

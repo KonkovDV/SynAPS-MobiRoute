@@ -172,9 +172,9 @@ def test_the_published_test_count_is_the_fast_suite() -> None:
     """README and the site name the number ``pytest`` collects, slow proofs aside."""
     stated = set()
     for path, pattern in (
-        (ROOT / "README.md", r"(\d+) тестов"),
+        (ROOT / "README.md", r"(\d+) (?:тестов|теста|тест)\b"),
         (ROOT / "README.en.md", r"(\d+) tests"),
-        (ROOT / "site" / "index.html", r"(\d+) (?:тестов|tests)"),
+        (ROOT / "site" / "index.html", r"(\d+) (?:тестов|теста|тест|tests)\b"),
     ):
         stated.update(int(n) for n in re.findall(pattern, path.read_text(encoding="utf-8")))
     env = os.environ.copy()

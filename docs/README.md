@@ -34,7 +34,7 @@
 - [Сравнение с другими решателями](comparison.md) — OR-Tools, VROOM, PyVRP,
   jsprit, Timefold, Яндекс Маршрутизация.
   [English summary](comparison.md#english-summary)
-- [Границы модели](limitations.ru.md) — что движок покрывает, что оставляет
+- [Область применения](limitations.ru.md) — что движок покрывает, что оставляет
   смежным системам и как читать его числа. [English](limitations.md)
 
 ## Инженеру

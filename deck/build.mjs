@@ -56,6 +56,8 @@ const HEX = {
   gray: "8E8E93",
   darkLine: "48484A",
   darkOrange: "F08A5D",
+  blueTint: "EAF1FB", // the engine's column in a comparison table
+  green: "1A7F37",
 };
 
 const W = 13.333;
@@ -76,6 +78,13 @@ function fmt(lang, value, digits) {
   const group = lang === "ru" ? (whole.length > 4 ? NBSP : "") : whole.length > 3 ? "," : "";
   const grouped = group ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, group) : whole;
   return (value < 0 ? MINUS : "") + grouped + (frac ? (lang === "ru" ? "," : ".") + frac : "");
+}
+
+// The Russian noun form after a count: 1 тест, 2 теста, 5 тестов, 1091 тест.
+function plural(count, one, few, many) {
+  const [d10, d100] = [count % 10, count % 100];
+  if (d10 === 1 && d100 !== 11) return one;
+  return d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14) ? few : many;
 }
 
 // ---------------------------------------------------------------- images
@@ -110,6 +119,7 @@ class Deck {
     );
     this.pres = pres;
     this.C = pres.SchemeColor;
+    this.sources = [];
     this.layouts();
   }
 
@@ -191,15 +201,39 @@ class Deck {
     });
   }
 
-  // A slide on a layout, in a section, with its kicker, title and source line filled in.
+  // A slide on a layout, in a section, with its title and kicker filled in. The source line is
+  // added last, after the slide's content, so a screen reader reads it last too.
   slide({ layout = "CONTENT", section, key, kicker, title, source, notes }) {
     const s = this.pres.addSlide({ masterName: layout, sectionTitle: section });
     s.key = key;
-    if (kicker) s.addText(kicker, { placeholder: "kicker", lang: this.L });
     if (title) s.addText(title, { placeholder: "title", lang: this.L });
-    if (source) s.addText(source, { placeholder: "source", lang: this.L });
+    if (kicker) s.addText(kicker, { placeholder: "kicker", lang: this.L });
+    if (source) this.sources.push([s, source]);
     if (notes) s.addNotes(notes);
     return s;
+  }
+
+  // A source line with every repository path in it linked to the file on GitHub. A bare file
+  // name after a path ("docs/benchmarks/a.md, b.md") lives in the same folder.
+  sourceRuns(source) {
+    const runs = [];
+    let at = 0;
+    let folder = "";
+    for (const m of source.matchAll(/\bREADME\b|\b(?:docs|benchmark|src|examples)\/(?:[\w.-]+\/)*(?:[\w.-]+\.(?:md|py)|[\w-]+\/?)?|\b[\w-]+\.(?:md|py)\b/g)) {
+      let file = m[0];
+      if (file === "README") file = this.lang === "ru" ? "README.md" : "README.en.md";
+      else if (file.includes("/")) folder = file.slice(0, file.lastIndexOf("/") + 1);
+      else file = folder + file;
+      file = file.replace(/\/$/, "");
+      const local = path.join(ROOT, file);
+      if (!fs.existsSync(local)) throw new Error(`source line names ${file}, which is not in the repository`);
+      const kind = fs.statSync(local).isDirectory() ? "tree" : "blob";
+      if (m.index > at) runs.push({ text: source.slice(at, m.index) });
+      runs.push({ text: m[0], options: { color: this.C.text2, hyperlink: { url: `${DATA.repo}/${kind}/main/${file}`, tooltip: file } } });
+      at = m.index + m[0].length;
+    }
+    if (at < source.length) runs.push({ text: source.slice(at) });
+    return runs;
   }
 
   text(s, name, value, options) {
@@ -228,6 +262,20 @@ class Deck {
   // A numbered circle: the deck's one repeated mark, for steps, phases and questions.
   badge(s, name, label, x, y, { size = 0.46, fill = this.C.accent1, color = this.C.background1 } = {}) {
     s.addShape(this.pres.ShapeType.ellipse, { objectName: `${s.key}: ${name}`, x, y, w: size, h: size, fill: { color: fill }, line: { type: "none" } });
+    if (label === "→") {
+      // A font draws this arrow as a hairline; a shape keeps it as bold as the other marks.
+      const [aw, ah] = [size * 0.5, size * 0.38];
+      s.addShape(this.pres.ShapeType.rightArrow, {
+        objectName: `${s.key}: ${name} arrow`,
+        x: x + (size - aw) / 2,
+        y: y + (size - ah) / 2,
+        w: aw,
+        h: ah,
+        fill: { color },
+        line: { type: "none" },
+      });
+      return;
+    }
     this.text(s, `${name} label`, label, { x, y, w: size, h: size, fontSize: 16, bold: true, color, align: "center", valign: "middle" });
   }
 
@@ -289,7 +337,7 @@ class Deck {
       problem: t("Задача и решение", "Problem and solution"),
       evidence: t("Доказательства", "Evidence"),
       effect: t("Эффект", "Effect"),
-      quality: t("Качество и границы", "Quality and limits"),
+      quality: t("Качество и рабочая зона", "Quality and scope"),
       pilot: t("Пилот и следующий шаг", "Pilot and next step"),
       appendix: t("Приложение", "Appendix"),
     };
@@ -305,7 +353,7 @@ class Deck {
         title: t("Маршруты для смешанного парка", "Routes for a mixed fleet"),
         notes: t(
           "SynAPS-MobiRoute — открытый движок маршрутизации для смешанного парка: свои и наёмные машины разных типов, окна, перерывы водителей, несколько рейсов, пробки и заявки по ходу дня. Главное в устройстве: поиск плана и его проверка разделены. Каждый план пересчитывает верификатор, который не делит код с поиском. На рисунке — оптимальный план эталона Cordeau a2-16, проверенный верификатором.",
-          "SynAPS-MobiRoute is an open routing engine for a mixed fleet: own and hired vehicles of several types, time windows, drivers' breaks, several trips, rush hours and orders during the day. The key design choice is that searching for a plan and checking it are separate. An independent verifier that shares no code with the search re-checks every plan. The picture shows the optimal plan of the Cordeau a2-16 instance, checked by the verifier.",
+          "SynAPS-MobiRoute is an open routing engine for a mixed fleet: own and hired vehicles of several types, time windows, drivers' breaks, several trips, rush hours and orders during the day. By design, the search for a plan and its check are kept apart. An independent verifier that shares no code with the search re-checks every plan. The picture shows the optimal plan of the Cordeau a2-16 instance, checked by the verifier.",
         ),
       });
       s.addText(
@@ -345,8 +393,8 @@ class Deck {
           "Public instances and synthetic days; a command in benchmark/ reproduces every figure",
         ),
         notes: t(
-          "Четыре числа, которые стоит запомнить. 130 открытых эталонов: каждый план прошёл независимую проверку. 40 из 40: на случайных задачах полной модели ALNS находит оптимум, который доказал CP-SAT. Меньше 0,3 мс: так быстро диспетчер отвечает на новую заявку в 95% случаев. 12–20%: на столько меньше пробег, если цех подаёт заявку за час до готовности груза; это модель, а цифры перевозчика даёт пилот.",
-          "Four figures to remember. 130 public instances: every plan passed the independent check. 40 of 40: on random instances of the full model ALNS finds the optimum that CP-SAT proved. Under 0.3 ms: how fast the dispatcher answers a new order in 95% of cases. 12–20%: the distance saved when a workshop announces a move an hour before the cargo is ready; that is a model, and a pilot gives a carrier's own figures.",
+          `Суть в трёх фразах. План уходит водителю без проверки, и ошибка всплывает уже в рейсе. Движок строит план по всем правилам сразу, а независимый верификатор пересчитывает каждый рейс и называет, каких минут не хватает. Следующий шаг — пилот на истории перевозчика. За этим четыре числа. ${F.instances} открытых эталонов, и каждый план прошёл проверку. 40 из 40: на случайных задачах полной модели ALNS находит оптимум, который доказал CP-SAT. Меньше 0,3 мс: столько занимает ответ на новую заявку в 95% случаев. ${Math.round(-F.ladder_pct.m60)}%: столько пробега экономит заявка, поданная за час до готовности груза, на синтетической смене цехового транспорта.`,
+          `The story in three sentences. Plans reach drivers unchecked, and errors surface on the road. The engine plans with every rule at once, and an independent verifier re-checks each trip and names the minutes missing. The next step is a pilot on a carrier's history. Four figures stand behind this. ${F.instances} public instances, and every plan passed the check. 40 of 40: on random instances of the full model ALNS finds the optimum CP-SAT proved. Under 0.3 ms: the time to answer a new order in 95% of cases. ${Math.round(-F.ladder_pct.m60)}%: the distance saved when an order comes an hour before the cargo is ready, on a synthetic plant-transport shift.`,
         ),
       });
       const tiles = [
@@ -357,35 +405,42 @@ class Deck {
         },
         { value: `<${NBSP}${n(F.dispatch_p95_ms)}${NBSP}${t("мс", "ms")}`, label: t("на ответ по новой заявке в 95% случаев", "to answer a new order in 95% of cases") },
         {
-          value: `${this.range(F.ladder_m60_range_pct)}%`,
-          label: t("меньше пробег, если заявка приходит за час до готовности груза (модель)", "less distance when orders come an hour before the cargo is ready (model)"),
-          color: C.accent2,
+          value: `${Math.round(-F.ladder_pct.m60)}%`,
+          label: t("меньше пробег, когда цех подаёт заявку за час до готовности груза", "less distance when a workshop sends the order an hour before the cargo is ready"),
         },
       ];
       const tw = (CW - 3 * 0.3) / 4;
       tiles.forEach((tile, i) => this.stat(s, `stat ${i + 1}`, { x: MX + i * (tw + 0.3), y: TOP, w: tw, h: 2.1, ...tile }));
       const cards = [
         {
-          head: t("Что это", "What it is"),
+          head: t("Проблема", "The problem"),
           body: t(
-            "Открытый движок маршрутизации: развоз, забор с доставкой и перевозка людей в одной модели. Поиск — ALNS на ядре Rust, оптимум малых задач доказывают CP-SAT и MIP. CLI, HTTP-сервис и Docker.",
-            "An open routing engine: delivery, pickup and delivery, and passenger trips in one model. The search is ALNS on a Rust kernel; CP-SAT and MIP prove the optimum of small instances. CLI, HTTP service and Docker.",
+            "План уходит водителю без проверки. Ошибка всплывает уже в рейсе: машина опоздала, перерыву нет места.",
+            "Plans reach drivers unchecked. Errors surface on the road: a vehicle runs late, a break has no room.",
+          ),
+        },
+        {
+          head: t("Решение", "The solution"),
+          body: t(
+            "Движок строит план с окнами, перерывами, рейсами и пробками. Верификатор пересчитывает каждый рейс и называет недостающие минуты.",
+            "The engine plans with windows, breaks, trips and rush hours. The verifier re-checks every trip and names the minutes missing.",
           ),
         },
         {
           head: t("Следующий шаг", "Next step"),
           body: t(
-            "Пилот: две недели на истории перевозчика, бесплатно и на его серверах. Отчёт — пробег, машины, выполненные заявки, перерывы водителей и рубли по его ставкам.",
-            "A pilot: two weeks on a carrier's history, free and on its own servers. The report covers distance, vehicles, orders served, drivers' breaks and roubles at the carrier's rates.",
+            "Пилот: две недели на истории перевозчика, бесплатно, на его серверах. В отчёте пробег, машины, заявки, перерывы и рубли.",
+            "A pilot: two weeks on a carrier's history, free, on its own servers. The report: distance, vehicles, orders, breaks, roubles.",
           ),
         },
       ];
-      const cw = (CW - 0.3) / 2;
+      const cw = (CW - 2 * 0.3) / 3;
       cards.forEach((card, i) => {
         const x = MX + i * (cw + 0.3);
-        this.card(s, `card ${i + 1}`, { x, y: 4.55, w: cw, h: 1.98 });
-        this.text(s, `card ${i + 1} head`, card.head, { x: x + 0.3, y: 4.78, w: cw - 0.6, h: 0.35, fontSize: 16, bold: true });
-        this.text(s, `card ${i + 1} body`, card.body, { x: x + 0.3, y: 5.2, w: cw - 0.6, h: 1.15, fontSize: 14, color: C.text1 });
+        this.card(s, `card ${i + 1}`, { x, y: 4.55, w: cw, h: 1.98, fill: { color: i === 2 ? C.accent1 : C.background2 } });
+        const color = i === 2 ? C.background1 : C.text1;
+        this.text(s, `card ${i + 1} head`, card.head, { x: x + 0.28, y: 4.76, w: cw - 0.56, h: 0.35, fontSize: 16, bold: true, color });
+        this.text(s, `card ${i + 1} body`, card.body, { x: x + 0.28, y: 5.17, w: cw - 0.56, h: 1.2, fontSize: 14, color });
       });
     }
 
@@ -406,8 +461,8 @@ class Deck {
           "Synthetic days, ALNS, every plan checked by the verifier: docs/benchmarks/rules.md",
         ),
         notes: t(
-          "Задача перевозчика — не самый короткий маршрут, а план, который водитель выполнит. Справа — что случается, если правило не учесть. План без нормы 4,5 часа за рулём и 45 минут отдыха оставляет 4–6 маршрутов, где перерыв поставить некуда. План на скоростях свободной дороги опаздывает в часы пик на 8–13 маршрутах. Один рейс на машину успевает только к 52–55 магазинам из 60, а два рейса закрывают все 60.",
-          "A carrier does not need the shortest route but a plan the driver can carry out. On the right is what happens when a rule is left out. A plan made without the 4.5-hour driving and 45-minute rest rule leaves 4–6 routes with no room for a break. A plan made at free-flow speeds runs late in rush hours on 8–13 routes. One trip per vehicle reaches only 52–55 of 60 stores, while two trips cover all 60.",
+          "Перевозчику нужен план, который водитель проедет. Справа — что ломается, когда правило выпадает из модели. Без нормы 4,5 часа за рулём и 45 минут отдыха в дне из 120 заказов остаётся 4–6 маршрутов, где перерыву нет места. План на скоростях свободной дороги опаздывает в часы пик на 8–13 маршрутах. Один рейс на машину успевает к 52–55 магазинам из 60, два рейса закрывают все 60. Движок держит все восемь правил слева в одной модели.",
+          "A carrier needs a plan the driver can drive. On the right is what breaks when a rule drops out of the model. Without the 4.5-hour driving and 45-minute rest rule, a 120-order day keeps 4–6 routes with no room for a break. A plan at free-flow speeds runs late in rush hours on 8–13 routes. One trip per vehicle reaches 52–55 of 60 stores; two trips cover all 60. The engine holds all eight rules on the left in one model.",
         ),
       });
       this.text(s, "rules head", t("Одна модель учитывает", "One model covers"), { x: MX, y: TOP, w: 6.7, h: 0.35, fontSize: 16, bold: true });
@@ -447,12 +502,12 @@ class Deck {
       });
     }
 
-    // 3a ---------------------------------------------------------------- why now
+    // 4 ---------------------------------------------------------------- why now
     {
       const u = F.ups_orion;
       const s = this.slide({
         section: SECTIONS.problem,
-        key: "03a why now",
+        key: "04 why now",
         kicker: t("Почему сейчас", "Why now"),
         title: t(
           "Правила для водителей и рейсов строже, а план до выезда по-прежнему никто не проверяет",
@@ -463,8 +518,8 @@ class Deck {
           "Transport ministry orders 160 and 485, law 140-FZ: docs/investor.md · UPS ORION: INFORMS, 2016, UPS estimate",
         ),
         notes: t(
-          `Диспетчерская система выдаёт план, и до выезда никто не проверяет, что его можно выполнить по правилам. Ошибку замечают, когда машина уже опоздала или водитель нарушил режим отдыха. Тем временем правила строже: с 1 сентября 2026 года действует приказ Минтранса № 160 о режиме труда и отдыха, в тот же день стали обязательны электронные перевозочные документы, а с 1 марта 2027 года тахографы ставят только из госреестра. Мировой ориентир — UPS ORION: по оценке UPS, оптимизация маршрутов экономит около ${u.miles_m} млн миль и ${u.gallons_m} млн галлонов топлива в год. Но путь от идеи до полного внедрения занял больше ${u.years} лет: эффект дали данные о реальных днях и доверие водителей, а не один алгоритм. Поэтому здесь начинают с проверки плана и ретроспективы на истории перевозчика.`,
-          `A dispatch system issues a plan, and nobody checks before departure that it can be driven within the rules. The error shows when the vehicle is already late or the driver has broken the rest rules. Meanwhile the rules are tightening: since 1 September 2026 a new Ministry of Transport order on drivers' working and rest time applies, electronic transport documents became mandatory the same day, and from 1 March 2027 tachographs must come from the state register. The world reference is UPS ORION: by UPS's estimate, route optimisation saves about ${u.miles_m} million miles and ${u.gallons_m} million gallons of fuel a year. But it took more than ${u.years} years from idea to full deployment: the effect came from data on real days and from drivers' trust, not from an algorithm alone. That is why this project starts with checking plans and a retrospective on a carrier's history.`,
+          `Диспетчерская система выдаёт план, и до выезда никто не проверяет, что его можно выполнить по правилам. Ошибку видно, когда машина уже опоздала или водитель нарушил режим отдыха. А правила строже: с 1 сентября 2026 года действует приказ Минтранса № 160 о режиме труда и отдыха, в тот же день стали обязательны электронные перевозочные документы, с 1 марта 2027 года тахографы ставят только из госреестра. Мировой ориентир — UPS ORION: по оценке UPS, оптимизация маршрутов экономит около ${u.miles_m} млн миль и ${u.gallons_m} млн галлонов топлива в год. К полному внедрению UPS шла больше ${u.years} лет, и эффект дали данные о реальных днях и доверие водителей. Отсюда порядок работы: сначала проверка плана и ретроспектива на истории перевозчика.`,
+          `Today a dispatch system issues a plan, and nobody checks before departure that it can be driven within the rules. The error shows when the vehicle is already late or the driver has broken the rest rules. And the rules are tightening: since 1 September 2026 a new Ministry of Transport order on drivers' working and rest time applies, electronic transport documents became mandatory the same day, and from 1 March 2027 tachographs must come from the state register. The world reference is UPS ORION: by UPS's estimate, route optimisation saves about ${u.miles_m} million miles and ${u.gallons_m} million gallons of fuel a year. UPS took more than ${u.years} years to reach full deployment, and the effect came from data on real days and from drivers' trust. Hence the order of work: checking plans and a retrospective on a carrier's history come first.`,
         ),
       });
       const lw = 6.55;
@@ -483,8 +538,8 @@ class Deck {
         s,
         "point",
         t(
-          "Чем больше планов составляют программы, тем нужнее проверка, которая отвечает не «похоже на правду», а «расписание есть» или «не хватает 8,8 минуты».",
-          "The more plans software writes, the more a check is needed that answers not ‘looks right’ but ‘a schedule exists’ or ‘8.8 minutes are missing’.",
+          "Чем больше планов пишут программы, тем ценнее проверка с точным ответом: «расписание есть» или «не хватает 8,8 минуты».",
+          "The more plans software writes, the more a check with an exact answer is worth: ‘a schedule exists’ or ‘8.8 minutes are missing’.",
         ),
         { x: MX, y: 5.6, w: lw, h: 0.95, fontSize: 15, bold: true },
       );
@@ -499,23 +554,23 @@ class Deck {
         t(`и ${u.gallons_m} млн галлонов топлива в год экономит оптимизация маршрутов UPS, по оценке компании`, `and ${u.gallons_m} million gallons of fuel a year saved by UPS's route optimisation, by the company's estimate`),
         { x: cx + 0.3, y: TOP + 1.47, w: cw - 0.6, h: 0.8, color: C.text1 },
       );
-      this.text(s, "case lesson head", t("Урок", "The lesson"), { x: cx + 0.3, y: TOP + 2.4, w: cw - 0.6, h: 0.36, fontSize: 15, bold: true });
+      this.text(s, "case lesson head", t("Вывод", "The takeaway"), { x: cx + 0.3, y: TOP + 2.4, w: cw - 0.6, h: 0.36, fontSize: 15, bold: true });
       this.text(
         s,
         "case lesson",
         t(
-          `От идеи до полного внедрения — больше ${u.years} лет. Эффект дали данные о реальных днях и доверие водителей. Поэтому здесь сначала проверка плана и ретроспектива, а не замена системы.`,
-          `More than ${u.years} years from idea to full deployment. The effect came from data on real days and drivers' trust. So this project starts with checking plans and a retrospective, not with replacing a system.`,
+          `ORION шёл к полному внедрению больше ${u.years} лет; эффект дали данные о реальных днях и доверие водителей. Отсюда первый шаг — проверка плана на истории перевозчика: польза видна через две недели, систему менять не нужно.`,
+          `ORION took more than ${u.years} years to reach full deployment; the effect came from data on real days and drivers' trust. So the first step here is checking plans on a carrier's history: the value shows in two weeks, with no change to its system.`,
         ),
         { x: cx + 0.3, y: TOP + 2.78, w: cw - 0.6, h: 1.45, color: C.text1 },
       );
     }
 
-    // 4 ---------------------------------------------------------------- architecture
+    // 5 ---------------------------------------------------------------- architecture
     {
       const s = this.slide({
         section: SECTIONS.problem,
-        key: "04 architecture",
+        key: "05 architecture",
         kicker: t("Как устроено", "How it works"),
         title: t(
           "Поиск и проверка разделены: верификатор не делит код с решателем",
@@ -559,8 +614,8 @@ class Deck {
         s,
         "refusal",
         t(
-          "Решатель, который не знает какое-то правило задачи, отказывается от неё с кодом ошибки, а не возвращает план, молча нарушающий правило.",
-          "A solver that does not know one of the instance's rules refuses it with an error code instead of returning a plan that silently breaks the rule.",
+          "Незнакомое правило решатель не пропускает молча: он отказывается от задачи с кодом ошибки, и неверный план к диспетчеру не попадёт.",
+          "A solver never skips a rule it does not know: it refuses the instance with an error code, so a wrong plan never reaches the dispatcher.",
         ),
         { x: MX, y: 5.25, w: CW, h: 0.62, fontSize: 16, color: C.text1 },
       );
@@ -576,11 +631,11 @@ class Deck {
       );
     }
 
-    // 5 ---------------------------------------------------------------- certificate
+    // 6 ---------------------------------------------------------------- certificate
     {
       const s = this.slide({
         section: SECTIONS.problem,
-        key: "05 certificate",
+        key: "06 certificate",
         kicker: t("Проверка", "The check"),
         title: t(
           "Если рейс невозможен, проверка называет мешающие правила и сколько минут не хватает",
@@ -697,17 +752,17 @@ class Deck {
       );
     }
 
-    // 6 ---------------------------------------------------------------- methods
+    // 7 ---------------------------------------------------------------- methods
     {
       const s = this.slide({
         section: SECTIONS.problem,
-        key: "06 methods",
+        key: "07 methods",
         kicker: t("Методы", "Methods"),
-        title: t("Метод выбирается по размеру задачи и сроку ответа", "The method follows the size of the task and the time to answer"),
+        title: t("Метод выбирается по размеру задачи и сроку ответа", "Task size and the time to answer choose the method"),
         source: t("docs/reading.md, раздел «Какой метод когда»", "docs/reading.md, section on which method to use when"),
         notes: t(
-          "Один движок, несколько методов, и выбор между ними — по размеру задачи и сроку ответа. Малую задачу решают точно: CP-SAT и та же модель как MIP на SCIP, HiGHS и CBC. Утренний план на сотни заказов строит ALNS; это не доказательство, поэтому разрыв к лучшему известному решению опубликован по каждому эталону. Новую заявку диспетчер вставляет в непроехавшую часть маршрута за доли миллисекунды. Режим auto выбирает сам и печатает причину.",
-          "One engine, several methods, chosen by the size of the task and the time to answer. A small instance is solved exactly: CP-SAT, and the same model as MIP on SCIP, HiGHS and CBC. A morning plan for hundreds of orders comes from ALNS; that is not a proof, so the gap to the best known solution is published for every instance. The dispatcher inserts a new order into the undriven part of a route in a fraction of a millisecond. The auto mode chooses by itself and prints the reason.",
+          "Один движок, несколько методов, и выбирает их размер задачи и срок ответа. Малую задачу решают точно: CP-SAT и та же модель как MIP на SCIP, HiGHS и CBC. Утренний план на сотни заказов ALNS строит за секунды, а его качество видно по разрыву к лучшему известному решению, опубликованному по каждому эталону. Новую заявку диспетчер вставляет в непроехавшую часть маршрута за доли миллисекунды. Режим auto выбирает метод сам и печатает причину.",
+          "One engine, several methods, chosen by the size of the task and the time to answer. A small instance is solved exactly: CP-SAT, and the same model as MIP on SCIP, HiGHS and CBC. ALNS builds a morning plan for hundreds of orders in seconds, and its quality shows in the gap to the best known solution, published for every instance. The dispatcher inserts a new order into the undriven part of a route in a fraction of a millisecond. The auto mode picks the method itself and prints the reason.",
         ),
       });
       const head = (value) => ({ text: value, options: { bold: true, fontSize: 12, color: C.text2, lang: this.L, border: [null, null, { type: "solid", pt: 1, color: HEX.line }, null], margin: [2, 8, 6, 0] } });
@@ -722,7 +777,7 @@ class Deck {
         [
           cell(t("План на утро, заказов много", "Morning plan, many orders"), { bold: true }),
           cell(t("ALNS на ядре Rust", "ALNS on the Rust kernel")),
-          cell(t("Хороший план за секунды; разрыв к лучшему известному решению опубликован по каждому эталону", "A good plan in seconds; the gap to the best known solution is published for every instance")),
+          cell(t("План на сотни заказов за секунды; разрыв к лучшему известному решению — на сайте по каждому эталону", "A plan for hundreds of orders in seconds; the gap to the best known solution is on the site for every instance")),
         ],
         [
           cell(t("Заявка пришла сейчас", "An order arrives now"), { bold: true }),
@@ -757,74 +812,14 @@ class Deck {
       );
     }
 
-    // 6a ---------------------------------------------------------------- products
-    {
-      const s = this.slide({
-        section: SECTIONS.problem,
-        key: "06a products",
-        kicker: t("Путь к перевозчику", "Route to a carrier"),
-        title: t(
-          "Проверка встаёт поверх любой системы, поэтому начинать стоит с неё, а не с замены планировщика",
-          "The check sits on top of any system, so it comes first, not a replacement planner",
-        ),
-        source: t("docs/investor.md, раздел «С чего начинать» · docs/benchmarks/realtime-dispatch.md", "docs/investor.md, section on where to start (in Russian) · docs/benchmarks/realtime-dispatch.md"),
-        notes: t(
-          "Чтобы продать перевозчику новый планировщик, придётся менять его систему. Проверку можно поставить поверх любой: план выгружается в JSON, а vrp-verify отвечает кодом 0, 2 или 3 и списком причин. Отсюда три продукта от простого к сложному. Аудит плана: какая доля маршрутов не имеет законного расписания, по каким причинам и на сколько минут. Библиотека для разработчиков TMS: проверка и вставка заказа как компонент чужой системы. Планировщик целиком — когда доверие уже заработано.",
-          "Selling a carrier a new planner means changing its system. A check can sit on top of any system: the plan is exported as JSON, and vrp-verify answers with code 0, 2 or 3 and a list of reasons. Hence three products, from simple to complex. A plan audit: which share of routes has no legal schedule, why, and by how many minutes. A library for TMS developers: checking and order insertion as a component of someone else's system. The full planner, once trust is earned.",
-        ),
-      });
-      const items = [
-        [
-          t("Аудит плана", "Plan audit"),
-          t(
-            "Для перевозчика или его заказчика: доля маршрутов без законного расписания, причины и минуты по каждому рейсу.",
-            "For a carrier or its customer: the share of routes with no legal schedule, the reasons and the minutes for each trip.",
-          ),
-        ],
-        [
-          t("Библиотека для TMS", "A library for TMS"),
-          t(
-            "Проверка и вставка заказа как компонент чужой системы; вставка отвечает быстрее 0,3 мс в 95% случаев.",
-            "Checking and order insertion as a component of another system; an insertion answers in under 0.3 ms in 95% of cases.",
-          ),
-        ],
-        [
-          t("Весь планировщик", "The full planner"),
-          t(
-            "Когда доверие заработано: утренний план, заявки по ходу дня, маршрутные листы и цены заказов.",
-            "Once trust is earned: the morning plan, orders during the day, route sheets and order prices.",
-          ),
-        ],
-      ];
-      const pw = (CW - 2 * 0.3) / 3;
-      items.forEach(([head, body], i) => {
-        const x = MX + i * (pw + 0.3);
-        this.card(s, `product ${i + 1}`, { x, y: TOP, w: pw, h: 2.25 });
-        this.badge(s, `product ${i + 1} number`, String(i + 1), x + 0.28, TOP + 0.28);
-        this.text(s, `product ${i + 1} head`, head, { x: x + 0.9, y: TOP + 0.28, w: pw - 1.15, h: 0.46, fontSize: 18, bold: true, valign: "middle" });
-        this.text(s, `product ${i + 1} body`, body, { x: x + 0.28, y: TOP + 0.98, w: pw - 0.56, h: 1.15, color: C.text1 });
-      });
-      this.text(
-        s,
-        "how",
-        [
-          { text: t("Системе перевозчика менять ничего не нужно: ", "Nothing in the carrier's system has to change: "), options: { bold: true } },
-          { text: t("план выгружается в JSON, а\u00a0", "the plan is exported as JSON, and ") },
-          { text: "mobiroute vrp-verify", options: { fontFace: "Courier New", bold: true } },
-          { text: t(" отвечает кодом 0, 2 или 3 и списком причин с минутами.", " answers with code 0, 2 or 3 and a list of reasons with minutes.") },
-        ],
-        { x: MX, y: 4.85, w: CW, h: 0.8, fontSize: 16, color: C.text1 },
-      );
-    }
-
     pres.addSection({ title: SECTIONS.evidence });
 
-    // 7 ---------------------------------------------------------------- a2-16
+    // 8 ---------------------------------------------------------------- a2-16
     {
       const a = F.a2_16;
       const s = this.slide({
         section: SECTIONS.evidence,
-        key: "07 a2-16",
+        key: "08 a2-16",
         kicker: t("Точность", "Accuracy"),
         title: t(
           `На эталоне a2-16 ALNS за ${n(a.alns_s)} ${sec} находит оптимум, который CP-SAT доказывает за ${n(a.cpsat_s)} ${sec}`,
@@ -835,8 +830,8 @@ class Deck {
           "docs/benchmarks/solver-lab-a2-16.md, exact-vs-alns.md · Cordeau a2-16 is a passenger-trip (DARP) benchmark",
         ),
         notes: t(
-          `Одна задача — пять решателей. CP-SAT доказывает опубликованный оптимум ${n(a.optimum)} за ${n(a.cpsat_s)} с, SCIP — за ${n(a.scip_s)} с, HiGHS — за ${n(a.highs_s)} с, а CBC за 60 секунд оставляет разрыв ${a.cbc_gap_pct}%. ALNS приходит к тому же оптимуму за ${n(a.alns_s)} с, но сам доказать его не может, поэтому мы сверяем его с точными методами на многих задачах: на 40 случайных задачах полной модели он нашёл оптимум во всех 40, а если от части заказов выгоднее отказаться — в 87 из 90.`,
-          `One instance, five solvers. CP-SAT proves the published optimum of ${n(a.optimum)} in ${n(a.cpsat_s)} s, SCIP in ${n(a.scip_s)} s, HiGHS in ${n(a.highs_s)} s, while CBC still has a ${a.cbc_gap_pct}% gap after 60 seconds. ALNS reaches the same optimum in ${n(a.alns_s)} s but cannot prove it, so we check it against the exact methods on many instances: on 40 random instances of the full model it found the optimum in all 40, and in 87 of 90 when dropping some orders pays.`,
+          `Одна задача — пять решателей. CP-SAT доказывает опубликованный оптимум ${n(a.optimum)} за ${n(a.cpsat_s)} с, SCIP — за ${n(a.scip_s)} с, HiGHS — за ${n(a.highs_s)} с, а CBC за 60 секунд оставляет разрыв ${a.cbc_gap_pct}%. ALNS приходит к тому же оптимуму за ${n(a.alns_s)} с. Доказательство даёт точный метод, и ALNS сверен с ним на многих задачах: на 40 случайных задачах полной модели — оптимум все 40 раз, а когда от части заказов выгоднее отказаться, — 87 раз из 90.`,
+          `One instance, five solvers. CP-SAT proves the published optimum of ${n(a.optimum)} in ${n(a.cpsat_s)} s, SCIP in ${n(a.scip_s)} s, HiGHS in ${n(a.highs_s)} s, while CBC still has a ${a.cbc_gap_pct}% gap after 60 seconds. ALNS reaches the same optimum in ${n(a.alns_s)} s. The exact method supplies the proof, and ALNS is checked against it on many instances: the optimum on all 40 random instances of the full model, and 87 times out of 90 when dropping some orders pays.`,
         ),
       });
       const ih = 3.55;
@@ -918,11 +913,11 @@ class Deck {
       );
     }
 
-    // 8 ---------------------------------------------------------------- benchmarks
+    // 9 ---------------------------------------------------------------- benchmarks
     {
       const s = this.slide({
         section: SECTIONS.evidence,
-        key: "08 benchmarks",
+        key: "09 benchmarks",
         kicker: t("Открытые эталоны", "Public benchmarks"),
         title: t(
           `На ${F.instances} открытых эталонах медианный разрыв к лучшим известным решениям меньше 1%`,
@@ -1001,25 +996,25 @@ class Deck {
       );
     }
 
-    // 9 ---------------------------------------------------------------- comparison
+    // 10 ---------------------------------------------------------------- comparison
     {
       const o = F.ortools;
       const f = F.solomon_fleet;
       const s = this.slide({
         section: SECTIONS.evidence,
-        key: "09 comparison",
+        key: "10 comparison",
         kicker: t("Сравнение", "Comparison"),
         title: t(
-          `При равном времени движок не уступает OR-Tools ни на одной из ${o.instances} задач`,
-          `At equal time the engine is never behind OR-Tools on any of ${o.instances} instances`,
+          `При равном времени движок обходит OR-Tools на ${o.better} задачах из ${o.instances} и не проигрывает ни одной`,
+          `At equal time the engine beats OR-Tools on ${o.better} of ${o.instances} instances and loses none`,
         ),
         source: t(
           "docs/benchmarks/ortools-vs-alns.md, solvers.md · один поток, оба плана проверяет один верификатор",
           "docs/benchmarks/ortools-vs-alns.md, solvers.md · one thread, one verifier scores both plans",
         ),
         notes: t(
-          `Сравнение при равном времени и на одном верификаторе. Против OR-Tools в открытой конфигурации PCI + GLS: ${o.instances} задач по ${o.seconds} секунд, лучше на ${o.better}, одинаково на ${o.equal}, хуже ни на одной; грузовые дни со смешанным парком на ${this.range(o.cargo_cheaper_pct)}% дешевле и на ${this.range(o.cargo_fewer_vehicles)} машины меньше. На Solomon, где сначала считается число машин, движок держит число машин лучшего известного решения на всех ${f.engine} задачах, PyVRP — на ${f.pyvrp}. Где мы уступаем, тоже сказано: на задачах в 1000 клиентов при оценке только по расстоянию впереди PyVRP.`,
-          `A comparison at equal time on one verifier. Against OR-Tools in the open PCI + GLS configuration: ${o.instances} instances at ${o.seconds} seconds each, better on ${o.better}, equal on ${o.equal}, worse on none; freight days with a mixed fleet are ${this.range(o.cargo_cheaper_pct)}% cheaper with ${this.range(o.cargo_fewer_vehicles)} fewer vehicles. On Solomon, where the fleet size counts first, the engine holds the best known fleet size on all ${f.engine} instances, PyVRP on ${f.pyvrp}. Where we are behind is said as well: on 1,000-customer instances scored by distance alone PyVRP is ahead.`,
+          `Сравнение при равном времени и на одном верификаторе. Против OR-Tools в открытой конфигурации PCI + GLS: ${o.instances} задач по ${o.seconds} секунд, лучше на ${o.better}, одинаково на ${o.equal}, хуже ни на одной; грузовые дни со смешанным парком на ${this.range(o.cargo_cheaper_pct)}% дешевле и на ${this.range(o.cargo_fewer_vehicles)} машины меньше. На Solomon, где сначала считается число машин, движок держит число машин лучшего известного решения на всех ${f.engine} задачах, PyVRP — на ${f.pyvrp}. PyVRP силён в чистом расстоянии на задачах в 1000 клиентов, а по числу машин и правилам для водителей впереди движок.`,
+          `A comparison at equal time on one verifier. Against OR-Tools in the open PCI + GLS configuration: ${o.instances} instances at ${o.seconds} seconds each, better on ${o.better}, equal on ${o.equal}, worse on none; freight days with a mixed fleet are ${this.range(o.cargo_cheaper_pct)}% cheaper with ${this.range(o.cargo_fewer_vehicles)} fewer vehicles. On Solomon, where the fleet size counts first, the engine holds the best known fleet size on all ${f.engine} instances, PyVRP on ${f.pyvrp}. PyVRP is strong on pure distance at 1,000 customers, while the engine leads on fleet size and drivers' rules.`,
         ),
       });
       const lw = 6.75;
@@ -1063,7 +1058,7 @@ class Deck {
       this.text(s, "ortools head", t(`Против OR-Tools: ${o.instances} задач по ${o.seconds} ${sec}`, `Against OR-Tools: ${o.instances} instances, ${o.seconds} ${sec} each`), { x: rx, y: TOP, w: rw, h: 0.34, fontSize: 15, bold: true });
       const tally = [
         [String(o.better), t("лучше", "better"), C.accent1],
-        [String(o.equal), t("так же", "equal"), C.text1],
+        [String(o.equal), t("вровень", "tied"), C.text1],
         [String(o.worse), t("хуже", "worse"), C.text1],
       ];
       const tw = (rw - 2 * 0.25) / 3;
@@ -1087,20 +1082,81 @@ class Deck {
         s,
         "pyvrp",
         t(
-          `Где уступаем: на задачах в 1000 клиентов при оценке только по расстоянию PyVRP ближе к лучшему известному решению — +${n(F.gh1000_gap_pct.pyvrp)}% против +${n(F.gh1000_gap_pct.engine)}%.`,
-          `Where we are behind: on 1,000-customer instances scored by distance alone PyVRP is closer to the best known solution, +${n(F.gh1000_gap_pct.pyvrp)}% against +${n(F.gh1000_gap_pct.engine)}%.`,
+          `На 1000 клиентах у PyVRP короче расстояние: +${n(F.gh1000_gap_pct.pyvrp)}% против +${n(F.gh1000_gap_pct.engine)}%. Движок впереди по числу машин и ставит перерывы водителя — в открытом PyVRP их нет.`,
+          `At 1,000 customers PyVRP is shorter on pure distance: +${n(F.gh1000_gap_pct.pyvrp)}% against +${n(F.gh1000_gap_pct.engine)}%. The engine wins on fleet size and schedules drivers' breaks, which open-source PyVRP lacks.`,
         ),
         { x: rx, y: 5.62, w: rw, h: 0.9, fontSize: 13, color: C.text2 },
       );
     }
 
-    // 10 ---------------------------------------------------------------- speed
+    // 11 ---------------------------------------------------------------- capabilities
+    {
+      const s = this.slide({
+        section: SECTIONS.evidence,
+        key: "11 capabilities",
+        kicker: t("Возможности", "Capabilities"),
+        title: t(
+          "Движок отличает проверка с сертификатом и доказанный оптимум на той же модели",
+          "What sets the engine apart: a check with a certificate and a proven optimum on the same model",
+        ),
+        source: t(
+          "По документации проектов на 14.11.2026; прочерк — функции в ней нет · docs/comparison.md",
+          "From each project's documentation, 14 Nov 2026; a dash: not in it · docs/comparison.md",
+        ),
+        notes: t(
+          "Таблица сверена по документации проектов на 14 ноября 2026 года; прочерк значит, что функции в документации нет. Окна и разнородный парк умеют все. Рейсы, перерывы и пробки есть не у каждого, а у движка все три работают в одной модели. Двух нижних строк в документации остальных четырёх нет: доказанного оптимума на той же модели и проверки плана с сертификатом «почему нельзя». Полная таблица, с jsprit и Timefold, — в docs/comparison.md.",
+          "The table is checked against each project's documentation as of 14 November 2026; a dash means the feature is not in that documentation. Everyone handles windows and a mixed fleet. Trips, breaks and rush hours are patchy elsewhere, while the engine runs all three in one model. The two bottom rows appear in none of the other four projects' documentation: a proven optimum on the same model and a plan check with a ‘why not’ certificate. The full table, with jsprit and Timefold, is in docs/comparison.md.",
+        ),
+      });
+      const tint = (i) => (i === 1 ? { fill: { color: HEX.blueTint } } : {});
+      const rule = (pt) => [null, null, { type: "solid", pt, color: HEX.line }, null];
+      const head = (value, i) => ({ text: value, options: { bold: true, fontSize: 12, color: i === 1 ? C.accent1 : C.text2, lang: this.L, align: i ? "center" : "left", valign: "bottom", border: rule(1), margin: [6, 8, 6, 8], ...tint(i) } });
+      const mark = (value, i) => {
+        const yes = value === "✓";
+        const no = value === "—";
+        return {
+          text: value,
+          options: {
+            fontSize: yes || no ? 18 : 13,
+            bold: yes,
+            color: yes ? HEX.green : no ? HEX.gray : C.text1,
+            lang: this.L,
+            align: "center",
+            valign: "middle",
+            border: rule(0.75),
+            margin: [7, 6, 7, 6],
+            ...tint(i),
+          },
+        };
+      };
+      const label = (value) => ({ text: value, options: { fontSize: 14, bold: true, color: C.text1, lang: this.L, valign: "middle", border: rule(0.75), margin: [7, 8, 7, 0] } });
+      const Y = "✓";
+      const N = "—";
+      const table = [
+        [t("Окна времени и разнородный парк", "Time windows and a mixed fleet"), [Y, Y, Y, Y, Y]],
+        [t("Несколько рейсов за смену", "Several trips per shift"), [Y, t("вручную", "by hand"), N, Y, Y]],
+        [t("Перерыв водителя", "The driver's break"), [Y, Y, Y, "Enterprise", N]],
+        [t("Пробки по часам суток", "Rush hours by time of day"), [Y, N, N, N, Y]],
+        [t("Доказанный оптимум на той же модели", "A proven optimum on the same model"), [Y, N, N, N, N]],
+        [t("Проверка плана с сертификатом «почему нельзя»", "A plan check with a ‘why not’ certificate"), [Y, N, N, N, N]],
+        [t("Лицензия", "Licence"), ["MIT", "Apache-2.0", "BSD-2", "MIT", t("сервис", "service")]],
+      ];
+      const rows = [
+        [head("", 0), ...["MobiRoute", "OR-Tools", "VROOM", "PyVRP", t("Яндекс Маршрутизация", "Yandex Routing")].map((name, i) => head(name, i + 1))],
+        ...table.map(([name, values]) => [label(name), ...values.map((v, i) => mark(v, i + 1))]),
+      ];
+      const first = 3.9;
+      const rest = (CW - first) / 5;
+      s.addTable(rows, { objectName: `${s.key}: table`, x: MX, y: TOP, w: CW, colW: [first, rest, rest, rest, rest, rest] });
+    }
+
+    // 12 ---------------------------------------------------------------- speed
     {
       const sp = F.speedup;
       const fz = F.fuzz;
       const s = this.slide({
         section: SECTIONS.evidence,
-        key: "10 speed",
+        key: "12 speed",
         kicker: t("Скорость", "Speed"),
         title: t(
           `Ядро на Rust ускоряет поиск в ${Math.floor(sp.eight_types)}–${Math.round(sp.darp)} раза и даёт те же планы бит в бит`,
@@ -1111,8 +1167,8 @@ class Deck {
           "docs/benchmarks/vrp-speed.md, realtime-dispatch.md · Linux x86_64, Python 3.13, one thread",
         ),
         notes: t(
-          `Горячая часть поиска — вставка заказов и проверка расписания — переписана на Rust. Это ускорение, а не второй алгоритм: тесты требуют одинаковых планов вплоть до всей траектории ALNS. Больше всего выигрывает перевозка людей с лимитами поездки, в ${n(sp.darp)} раза; на дне с разделённым перерывом узким местом стали операторы, которые пока на Python. Дифференциальный прогон сверил ${fz.insertions_k} тысяч вставок, ${fz.plans_k} тысяч планов и ${fz.instances} случайных задач — расхождений нет.`,
-          `The hot part of the search, order insertion and the schedule check, is rewritten in Rust. It is a speed-up, not a second algorithm: tests require identical plans down to the whole ALNS trajectory. Passenger trips with ride-time limits gain the most, ${n(sp.darp)} times; on the split-break day the bottleneck moved to operators still in Python. A differential run compared ${fz.insertions_k} thousand insertions, ${fz.plans_k} thousand plans and ${fz.instances} random instances, with no differences.`,
+          `Горячая часть поиска — вставка заказов и проверка расписания — переписана на Rust. Алгоритм тот же: тесты требуют одинаковых планов вплоть до всей траектории ALNS. Больше всего выигрывает перевозка людей с лимитами поездки, в ${n(sp.darp)} раза; на дне с разделённым перерывом время уходит на операторы на Python, и это следующий резерв скорости. Дифференциальный прогон сверил ${fz.insertions_k} тысяч вставок, ${fz.plans_k} тысяч планов и ${fz.instances} случайных задач — расхождений нет.`,
+          `The hot part of the search, order insertion and the schedule check, is rewritten in Rust. The algorithm is the same: tests require identical plans down to the whole ALNS trajectory. Passenger trips with ride-time limits gain the most, ${n(sp.darp)} times; on the split-break day the time goes into operators written in Python, the next reserve of speed. A differential run compared ${fz.insertions_k} thousand insertions, ${fz.plans_k} thousand plans and ${fz.instances} random instances, with no differences.`,
         ),
       });
       const cw = 7.6;
@@ -1178,12 +1234,12 @@ class Deck {
 
     pres.addSection({ title: SECTIONS.effect });
 
-    // 11 ---------------------------------------------------------------- ladder
+    // 13 ---------------------------------------------------------------- ladder
     {
       const lp = F.ladder_pct;
       const s = this.slide({
         section: SECTIONS.effect,
-        key: "11 ladder",
+        key: "13 ladder",
         kicker: t("Эффект: пробег", "Effect: distance"),
         title: t(
           "Пробег сокращает ранняя информация о заявке, а не частая переоптимизация",
@@ -1194,7 +1250,7 @@ class Deck {
           "A synthetic plant shift: 140 moves, 9 vehicles, 3 days · docs/benchmarks/plan-ahead.md",
         ),
         notes: t(
-          `Одни и те же 140 перевозок, окна и машины; меняется только момент, когда диспетчер узнаёт о заявке. Переоптимизация без новых сведений почти не двигает пробег: в среднем ${n(lp.reopt)}%. Заявка за 60 минут до готовности груза сокращает пробег на ${this.range(F.ladder_m60_range_pct)}%, порожний — на ${this.range(F.ladder_m60_empty_pct)}%, а план смены утром позволяет обслужить тот же объём шестью машинами вместо девяти. За 120 минут решения фиксируются слишком рано, и выполненных заявок становится меньше; рабочая точка — 30–60 минут или план смены.`,
+          `Одни и те же 140 перевозок, окна и машины; меняется только момент, когда диспетчер узнаёт о заявке. Переоптимизация без новых сведений почти не двигает пробег: в среднем ${n(lp.reopt)}%. Заявка за 60 минут до готовности груза сокращает пробег на ${this.range(F.ladder_m60_range_pct)}%, порожний — на ${this.range(F.ladder_m60_empty_pct)}%, а с планом смены утром тот же объём везут шесть машин вместо девяти. За 120 минут решения фиксируются слишком рано, и выполненных заявок становится меньше; рабочая точка — 30–60 минут или план смены.`,
           `The same 140 moves, windows and vehicles; only the moment the dispatcher learns about a move changes. Re-optimisation without new information barely moves the distance: ${n(lp.reopt)}% on average. A move announced 60 minutes before the cargo is ready cuts distance by ${this.range(F.ladder_m60_range_pct)}% and empty running by ${this.range(F.ladder_m60_empty_pct)}%, and a shift plan known in the morning serves the same volume with six vehicles instead of nine. At 120 minutes decisions are fixed too early and fewer orders are served; the working point is 30–60 minutes or a shift plan.`,
         ),
       });
@@ -1268,14 +1324,14 @@ class Deck {
       );
     }
 
-    // 12 ---------------------------------------------------------------- roubles
+    // 14 ---------------------------------------------------------------- roubles
     {
       const r = F.roubles_m;
       const d = F.roubles_distance_pct;
       const m = F.effect_model;
       const s = this.slide({
         section: SECTIONS.effect,
-        key: "12 roubles",
+        key: "14 roubles",
         kicker: t("Эффект: рубли", "Effect: roubles"),
         title: t(
           `Модель на ${m.vehicles} машин: заявки за час до готовности груза дают ${n(r.m60[0], 1)}–${Math.round(r.m60[2])} млн ₽ в год`,
@@ -1286,8 +1342,8 @@ class Deck {
           "benchmark/effect.py; the formula, rates and their sources are in docs/kamaz.md (in Russian)",
         ),
         notes: t(
-          `Модель масштабирует смену цехового транспорта на заводской парк: ${m.vehicles} машин, ${m.shifts} смены, ${m.days} рабочих дней, ${n(m.km_per_shift, 1)} км за машино-смену. Низкий сценарий берёт худший из трёх дней и низкие ставки, базовый — среднее, высокий — лучший день и высокие ставки. Километр несёт только топливо, шины и ремонт. Строки о парке дают деньги, только если машину и водителя действительно снимают с линии. Это ценность ранней информации о заявках; на данных перевозчика её измеряет пилот.`,
-          `The model scales the plant shift to a factory fleet: ${m.vehicles} vehicles, ${m.shifts} shifts, ${m.days} working days, ${n(m.km_per_shift, 1)} km per vehicle shift. The low scenario takes the worst of the three days and low rates, the base one the mean, the high one the best day and high rates. A kilometre carries only fuel, tyres and repairs. The fleet rows pay only if a vehicle and its driver are really taken off the line. This is the value of early information about orders; a pilot measures it on a carrier's data.`,
+          `Модель масштабирует смену цехового транспорта на заводской парк: ${m.vehicles} машин, ${m.shifts} смены, ${m.days} рабочих дней, ${n(m.km_per_shift, 1)} км за машино-смену. Низкий сценарий берёт худший из трёх дней и низкие ставки, базовый — среднее, высокий — лучший день и высокие ставки. Километр несёт только топливо, шины и ремонт. Строки о парке превращаются в деньги, когда машину с водителем снимают с линии. Всё это — цена ранней информации о заявках, и на данных перевозчика её считает пилот.`,
+          `The model scales the plant shift to a factory fleet: ${m.vehicles} vehicles, ${m.shifts} shifts, ${m.days} working days, ${n(m.km_per_shift, 1)} km per vehicle shift. The low scenario takes the worst of the three days and low rates, the base one the mean, the high one the best day and high rates. A kilometre carries only fuel, tyres and repairs. The fleet rows turn into money when a vehicle and its driver come off the line. All of this is the value of early information about orders, and a pilot computes it on a carrier's data.`,
         ),
       });
       this.text(
@@ -1339,19 +1395,19 @@ class Deck {
         s,
         "caveat",
         t(
-          `Модель: ${m.vehicles} машин, ${m.shifts} смены, ${m.days} рабочих дней, ${n(m.km_per_shift, 1)} км за машино-смену, ставки по открытым ценам ${DATA.month.ru.replace("декабрь", "декабря")} года. Это ценность ранней информации о заявках; на данных перевозчика её измеряет пилот.`,
-          `The model: ${m.vehicles} vehicles, ${m.shifts} shifts, ${m.days} working days, ${n(m.km_per_shift, 1)} km per vehicle shift, rates from public prices of ${DATA.month.en}. It is the value of early information about orders; a pilot measures it on a carrier's data.`,
+          `Модель: ${m.vehicles} машин, ${m.shifts} смены, ${m.days} рабочих дней, ${n(m.km_per_shift, 1)} км за машино-смену, ставки по открытым ценам ${DATA.month.ru.replace("декабрь", "декабря")} года. На данных перевозчика ту же цифру считает пилот.`,
+          `The model: ${m.vehicles} vehicles, ${m.shifts} shifts, ${m.days} working days, ${n(m.km_per_shift, 1)} km per vehicle shift, rates from public prices of ${DATA.month.en}. A pilot computes the same figure on a carrier's data.`,
         ),
         { x: MX, y: 5.82, w: CW, h: 0.75, fontSize: 13, color: C.text2 },
       );
     }
 
-    // 13 ---------------------------------------------------------------- route sheets
+    // 15 ---------------------------------------------------------------- route sheets
     {
       const c = F.chelny;
       const s = this.slide({
         section: SECTIONS.effect,
-        key: "13 route sheets",
+        key: "15 route sheets",
         kicker: t("Для диспетчера", "For the dispatcher"),
         title: t(
           "Из координат — в маршрутные листы, показатели парка и цены заказов",
@@ -1362,8 +1418,8 @@ class Deck {
           "README: From coordinates to route sheets, Fleet indicators, Prices of orders",
         ),
         notes: t(
-          `Синтетический день в Набережных Челнах: склад, три поставщика, ${c.orders} заказов, свои и наёмные машины. ALNS закрывает день ${c.vehicles} машинами, из наёмных нужен один грузовик. Рядом с планом движок пишет показатели парка: пробег ${n(c.distance_km, 1)} км, из них порожний ${n(c.empty_km, 1)}, коэффициент использования пробега ${n(c.beta_pct, 1)}%. Выезд по лемме 4 — так поздно, как позволяет самое раннее возвращение — освобождает ${n(c.lemma_hours, 1)} часа смены. Цены заказов дают двойственные оценки LP: рента показывает, каких машин мало, — фургон ${n(c.rent_van)} ₽, грузовик ${n(c.rent_truck)} ₽, а пересчёт дня с ещё одной машиной даёт точную экономию: ${n(c.resolved_van)} ₽ и ${n(c.resolved_truck)} ₽.`,
-          `A synthetic day in Naberezhnye Chelny: a depot, three suppliers, ${c.orders} orders, own and hired vehicles. ALNS covers the day with ${c.vehicles} vehicles, one hired truck among them. Beside the plan the engine writes fleet indicators: ${n(c.distance_km, 1)} km, ${n(c.empty_km, 1)} of them empty, a distance utilisation of ${n(c.beta_pct, 1)}%. Departing as Lemma 4 says, as late as the earliest return allows, frees ${n(c.lemma_hours, 1)} hours of shift time. Order prices come from the LP duals: the rent shows which vehicles are short, ${n(c.rent_van)} ₽ for a van and ${n(c.rent_truck)} ₽ for a truck, and re-solving the day with one more vehicle gives the exact saving, ${n(c.resolved_van)} ₽ and ${n(c.resolved_truck)} ₽.`,
+          `Синтетический день в Набережных Челнах: склад, три поставщика, ${c.orders} заказов, свои и наёмные машины. ALNS закрывает день ${c.vehicles} машинами, из наёмных нужен один грузовик. Рядом с планом движок пишет показатели парка: пробег ${n(c.distance_km, 1)} км, из них порожний ${n(c.empty_km, 1)}, коэффициент использования пробега ${n(c.beta_pct, 1)}%. Выезд без простоя — так поздно, как позволяет самое раннее возвращение, — освобождает ${n(c.lemma_hours, 1)} часа смены; это лемма 4 математической постановки. LP-оценка по пулу из ${n(c.pool)} маршрутов показывает, что перекомбинация маршрутов пула даст не больше ${n(c.gap_pct, 1)}%. Цены заказов дают двойственные оценки LP: рента показывает, каких машин мало, — фургон ${n(c.rent_van)} ₽, грузовик ${n(c.rent_truck)} ₽, а пересчёт дня с ещё одной машиной даёт точную экономию: ${n(c.resolved_van)} ₽ и ${n(c.resolved_truck)} ₽.`,
+          `A synthetic day in Naberezhnye Chelny: a depot, three suppliers, ${c.orders} orders, own and hired vehicles. ALNS covers the day with ${c.vehicles} vehicles, one hired truck among them. Beside the plan the engine writes fleet indicators: ${n(c.distance_km, 1)} km, ${n(c.empty_km, 1)} of them empty, a distance utilisation of ${n(c.beta_pct, 1)}%. Departing without idling, as late as the earliest return allows, frees ${n(c.lemma_hours, 1)} hours of shift time; this is Lemma 4 of the formulation. The LP bound over a pool of ${n(c.pool)} routes shows that recombining the pool's routes would save no more than ${n(c.gap_pct, 1)}%. Order prices come from the LP duals: the rent shows which vehicles are short, ${n(c.rent_van)} ₽ for a van and ${n(c.rent_truck)} ₽ for a truck, and re-solving the day with one more vehicle gives the exact saving, ${n(c.resolved_van)} ₽ and ${n(c.resolved_truck)} ₽.`,
         ),
       });
       const iw = 8.0;
@@ -1389,11 +1445,11 @@ class Deck {
         },
         {
           value: `${n(c.lemma_hours, 1)}${NBSP}${t("ч", "h")}`,
-          label: t("смены освобождает выезд по лемме 4, маршруты те же", "of shift time freed by departing as Lemma 4 says"),
+          label: t("смены освобождает выезд без простоя; маршруты те же", "of shift time freed by leaving without idling"),
         },
         {
           value: `${n(c.gap_pct, 1)}%`,
-          label: t(`от плана до оценки LP по пулу из ${n(c.pool)} маршрутов`, `from the plan to the LP bound over a pool of ${n(c.pool)} routes`),
+          label: t(`предел выигрыша от новых сочетаний ${n(c.pool)} маршрутов`, `the ceiling on savings from recombining ${n(c.pool)} pooled routes`),
         },
       ];
       kpis.forEach((kpi, i) => this.stat(s, `kpi ${i + 1}`, { x: rx, y: TOP + i * 1.5, w: rw, h: 1.38, size: 26, ...kpi }));
@@ -1401,29 +1457,29 @@ class Deck {
 
     pres.addSection({ title: SECTIONS.quality });
 
-    // 14 ---------------------------------------------------------------- quality
+    // 16 ---------------------------------------------------------------- quality
     {
       const q = F.tests;
       const fz = F.fuzz;
       const s = this.slide({
         section: SECTIONS.quality,
-        key: "14 quality",
+        key: "16 quality",
         kicker: t("Качество", "Quality"),
         title: t(
-          "Каждую цифру повторяет команда, а тесты не пускают обещаний сильнее доказанного",
-          "A command reproduces every figure, and tests block claims stronger than the evidence",
+          "Каждую цифру повторяет команда, а тесты сверяют тексты с данными",
+          "A command reproduces every figure, and tests hold the texts to the data",
         ),
         source: t(
           "README, раздел «Тесты и качество кода» · benchmark/mutation_smoke.py, benchmark/fuzz_differential.py",
           "README, Tests and code quality · benchmark/mutation_smoke.py, benchmark/fuzz_differential.py",
         ),
         notes: t(
-          `Каждая таблица в документации написана скриптом из каталога benchmark, и повторный прогон с тем же зерном даёт те же стоимости. Тестов ${q.fast_suite}, из них ${q.hypothesis} — свойства на Hypothesis, покрытие ${q.coverage_pct}%. Тесты ловят все ${q.mutations} намеренно внесённых ошибок. Отдельный тест пересчитывает число эталонов, которое называет сайт, и не пускает в README и на сайт оптимум без доказательства и экономию без данных перевозчика.`,
-          `Every table in the documentation is written by a script in benchmark, and a re-run with the same seed gives the same costs. There are ${q.fast_suite} tests, ${q.hypothesis} of them Hypothesis properties, with ${q.coverage_pct}% coverage. The tests catch all ${q.mutations} deliberately planted bugs. A separate test recounts the instances the site names and keeps ‘optimal’ without proof and ‘savings’ without a carrier's data out of the README and the site.`,
+          `Каждая таблица в документации написана скриптом из каталога benchmark, и повторный прогон с тем же зерном даёт те же стоимости. Тестов ${q.fast_suite}, из них ${q.hypothesis} — свойства на Hypothesis, покрытие ${q.coverage_pct}%. Тесты ловят все ${q.mutations} намеренно внесённых ошибок. Отдельные тесты сверяют тексты с данными: число эталонов на сайте — с файлами, число тестов в README — с набором, а громкие обещания об оптимуме и экономии без доказательства в README и на сайт не пройдут.`,
+          `Every table in the documentation is written by a script in benchmark, and a re-run with the same seed gives the same costs. There are ${q.fast_suite} tests, ${q.hypothesis} of them Hypothesis properties, with ${q.coverage_pct}% coverage. The tests catch all ${q.mutations} deliberately planted bugs. Separate tests hold the texts to the data: the instance count on the site to the files, the test count in the README to the suite, and loud promises of optimality or savings without proof never reach the README or the site.`,
         ),
       });
       const tiles = [
-        { value: n(q.fast_suite), label: t(`тестов в быстром наборе, из них ${q.hypothesis} — свойства на Hypothesis`, `tests in the fast suite, ${q.hypothesis} of them Hypothesis properties`) },
+        { value: n(q.fast_suite), label: t(`${plural(q.fast_suite, "тест", "теста", "тестов")} в быстром наборе, из них ${q.hypothesis} — свойства на Hypothesis`, `tests in the fast suite, ${q.hypothesis} of them Hypothesis properties`) },
         { value: `${q.coverage_pct}%`, label: t("покрытие кода тестами", "code coverage") },
         { value: t(`${q.mutations} из ${q.mutations}`, `${q.mutations} of ${q.mutations}`), label: t("намеренно внесённых ошибок ловят тесты", "deliberately planted bugs caught by the tests") },
         {
@@ -1436,8 +1492,8 @@ class Deck {
         {
           value: String(F.instances),
           label: t(
-            "эталонов на сайте пересчитывает тест; он же не пускает «оптимум» без доказательства и «экономию» без данных",
-            "instances on the site are recounted by a test, which also blocks ‘optimal’ without proof and ‘savings’ without data",
+            "эталонов на сайте тест сверяет с файлами: число в тексте всегда равно числу задач",
+            "instances on the site, counted against the files by a test, so the text always matches the data",
           ),
         },
         {
@@ -1452,24 +1508,27 @@ class Deck {
       tiles.forEach((tile, i) => this.stat(s, `tile ${i + 1}`, { x: MX + (i % 3) * (tw + 0.3), y: TOP + Math.floor(i / 3) * 2.2, w: tw, h: 2.0, size: 36, ...tile }));
     }
 
-    // 14a ---------------------------------------------------------------- practices
+    // 17 ---------------------------------------------------------------- practices
     {
       const s = this.slide({
         section: SECTIONS.quality,
-        key: "14a practices",
+        key: "17 practices",
         kicker: t("Мировые практики", "World practice"),
-        title: t("Проект следует тому, как маршрутизацию проверяют в исследованиях и внедряют в отрасли", "The project follows how routing is tested in research and rolled out in industry"),
+        title: t(
+          "Движок проверяют и внедряют по правилам, принятым в исследованиях и у лидеров отрасли",
+          "The engine is tested and rolled out the way research and industry leaders do it",
+        ),
         source: t(
-          "DIMACS VRP Challenge 2021–2022 · PyVRP (2024) · Ropke, Pisinger (2006) · McConnell и др. (2011) · INFORMS: UPS ORION",
-          "DIMACS VRP Challenge 2021–2022 · PyVRP (2024) · Ropke, Pisinger (2006) · McConnell et al. (2011) · INFORMS: UPS ORION",
+          "DIMACS VRP Challenge 2021–2022 · Wouda и др. (2024) · остальные источники — docs/comparison.md",
+          "DIMACS VRP Challenge 2021–2022 · Wouda et al. (2024) · other sources: docs/comparison.md",
         ),
         notes: t(
-          "Пять практик, по которым мир судит о маршрутизации, и как каждая сделана здесь. Решатели сравнивают на открытых эталонах по разрыву к лучшему известному решению; так устроен и конкурс DIMACS 2021–2022. Основа — сильная метаэвристика: на конкурсе почти все лидеры были построены на HGS, PyVRP занял первое место в треке VRPTW; здесь ALNS, и задачи, где PyVRP впереди, опубликованы. Точный метод служит мерилом на малых задачах. Результат сложного алгоритма проверяют отдельным простым кодом по сертификату — это идея сертифицирующих алгоритмов. И внедряют по шагам с измерением, как UPS внедряла ORION.",
-          "Five practices by which the world judges routing, and how each is done here. Solvers are compared on public instances by the gap to the best known solution; the DIMACS challenge of 2021–2022 works the same way. The base is a strong metaheuristic: at the challenge most leaders were built on HGS, and PyVRP won the VRPTW track; here it is ALNS, and the instances where PyVRP is ahead are published. An exact method is the yardstick on small instances. A complex algorithm's result is checked by separate simple code through a certificate, the idea of certifying algorithms. And deployment goes step by step with measurement, as UPS rolled out ORION.",
+          `Шесть практик, по которым мир судит о маршрутизации, и как каждая сделана здесь. Решатели сравнивают на открытых эталонах по разрыву к лучшему известному решению — так устроен и конкурс DIMACS 2021–2022. Основа — сильная метаэвристика: на конкурсе почти все лидеры стояли на HGS, PyVRP занял первое место в треке VRPTW; здесь работает ALNS на ядре Rust, и на Solomon он держит число машин лучшего известного решения на всех ${F.solomon.at_reference_fleet} задачах. Точный метод служит мерилом на малых задачах. Результат сложного алгоритма проверяет отдельный простой код по сертификату — это идея сертифицирующих алгоритмов. Правила рабочего времени водителя входят в саму модель, как в работах Гёля. И внедряют по шагам с измерением, как UPS внедряла ORION.`,
+          `Six practices by which the world judges routing, and how each is done here. Solvers are compared on public instances by the gap to the best known solution; the DIMACS challenge of 2021–2022 works the same way. The base is a strong metaheuristic: at the challenge most leaders were built on HGS, and PyVRP won the VRPTW track; here ALNS runs on a Rust kernel and holds the best known fleet size on all ${F.solomon.at_reference_fleet} Solomon instances. An exact method is the yardstick on small instances. Separate simple code checks a complex algorithm's result through a certificate, the idea of certifying algorithms. Drivers' working-time rules sit inside the model itself, as in Goel's work. And rollout goes step by step with measurement, as UPS rolled out ORION.`,
         ),
       });
       const head = (value) => ({ text: value, options: { bold: true, fontSize: 12, color: C.text2, lang: this.L, border: [null, null, { type: "solid", pt: 1, color: HEX.line }, null], margin: [2, 8, 6, 0] } });
-      const cell = (value, extra = {}) => ({ text: value, options: { fontSize: 14, color: C.text1, lang: this.L, border: [null, null, { type: "solid", pt: 0.75, color: HEX.line }, null], margin: [6, 8, 6, 0], valign: "middle", ...extra } });
+      const cell = (value, extra = {}) => ({ text: value, options: { fontSize: 14, color: C.text1, lang: this.L, border: [null, null, { type: "solid", pt: 0.75, color: HEX.line }, null], margin: [5, 8, 5, 0], valign: "middle", ...extra } });
       const rows = [
         [head(t("Практика", "Practice")), head(t("Где принята", "Where it is standard")), head(t("Как здесь", "How it is done here"))],
         [
@@ -1479,8 +1538,8 @@ class Deck {
         ],
         [
           cell(t("Сильная метаэвристика", "A strong metaheuristic"), { bold: true }),
-          cell(t("HGS (PyVRP — 1-е место в VRPTW на DIMACS), ALNS", "HGS (PyVRP won the DIMACS VRPTW track), ALNS")),
-          cell(t("ALNS на ядре Rust; задачи, где PyVRP впереди, опубликованы", "ALNS on a Rust kernel; the instances where PyVRP leads are published")),
+          cell(t("ALNS (Ropke, Pisinger 2006); HGS — основа PyVRP, 1-е место в VRPTW на DIMACS", "ALNS (Ropke, Pisinger 2006); HGS, the core of PyVRP, which won the DIMACS VRPTW track")),
+          cell(t(`ALNS на ядре Rust: число машин лучшего известного решения на всех ${F.solomon.at_reference_fleet} задачах Solomon`, `ALNS on a Rust kernel: the best known fleet size on all ${F.solomon.at_reference_fleet} Solomon instances`)),
         ],
         [
           cell(t("Точный метод как мерило", "An exact method as the yardstick"), { bold: true }),
@@ -1489,37 +1548,45 @@ class Deck {
         ],
         [
           cell(t("Независимая проверка результата", "An independent check of the result"), { bold: true }),
-          cell(t("Сертифицирующие алгоритмы", "Certifying algorithms")),
+          cell(t("Сертифицирующие алгоритмы (McConnell и др. 2011)", "Certifying algorithms (McConnell et al. 2011)")),
           cell(t("Верификатор не делит код с поиском; отказ — отрицательный цикл с минутами", "The verifier shares no code with the search; a refusal is a negative cycle with minutes")),
         ],
         [
+          cell(t("Режим труда водителя в самой модели", "Drivers' working time inside the model"), { bold: true }),
+          cell(t("Goel 2009; Goel, Vidal 2014: регламент ЕС 561/2006", "Goel 2009; Goel, Vidal 2014: EU Regulation 561/2006")),
+          cell(t("Перерыв 45 мин после 4,5 ч за рулём, в том числе 15 + 30, — по 561/2006 и приказу № 160", "A 45-min break after 4.5 h at the wheel, split 15 + 30 too, per 561/2006 and Russian order 160")),
+        ],
+        [
           cell(t("Внедрение по шагам с измерением", "Step-by-step rollout with measurement"), { bold: true }),
-          cell(t("UPS ORION: поэтапно, больше 10 лет", "UPS ORION: in stages, over more than 10 years")),
+          cell(t("UPS ORION (Holland и др. 2017): поэтапно, больше 10 лет", "UPS ORION (Holland et al. 2017): in stages, over more than 10 years")),
           cell(t("Ретроспектива, теневой режим, чередование смен с правилом отката", "A retrospective, a shadow mode, alternating shifts with a rollback rule")),
         ],
       ];
-      s.addTable(rows, { objectName: `${s.key}: table`, x: MX, y: TOP, w: CW, colW: [3.35, 3.9, 4.883] });
+      s.addTable(rows, { objectName: `${s.key}: table`, x: MX, y: TOP, w: CW, colW: [3.35, 4.1, 4.683] });
     }
 
-    // 15 ---------------------------------------------------------------- limits
+    // 18 ---------------------------------------------------------------- scope
     {
       const s = this.slide({
         section: SECTIONS.quality,
-        key: "15 limits",
-        kicker: t("Границы", "Limits"),
+        key: "18 scope",
+        kicker: t("Рабочая зона", "Scope"),
         title: t(
-          "Границы модели названы заранее; данные перевозчика — следующий шаг",
-          "The model's limits are stated up front; a carrier's data is the next step",
+          "Сегодня движок закрывает перерывы, рейсы и пробки; дороги и данные перевозчика добавляет пилот",
+          "Today the engine covers breaks, trips and rush hours; a pilot adds roads and the carrier's data",
         ),
-        source: t("README, раздел «Ограничения»; полный список — docs/limitations.ru.md", "README, Limitations; the full list is in docs/limitations.md"),
+        source: t(
+          "README, раздел «Область применения» · план развития — docs/comparison.md · полный список — docs/limitations.ru.md",
+          "README, Scope · roadmap: docs/comparison.md · the full list: docs/limitations.md",
+        ),
         notes: t(
-          "Что проверено и чего пока нет. Движок измерен на открытых эталонах и синтетических днях, при равном времени против четырёх открытых решателей, а ядро на Rust сверено с эталоном на Python. Чего нет: данных перевозчика — их даёт пилот; реальных дорог по умолчанию — офлайн расстояние считается по прямой с коэффициентом извилистости, а для дорог нужен сервер OSRM или Valhalla; запрета въезда по времени суток и многодневных рейсов. Полный список с планами — в docs/limitations.",
-          "What is verified and what is not yet. The engine is measured on public instances and synthetic days, at equal time against four open solvers, and the Rust kernel is checked against the Python reference. Not yet: a carrier's data, which a pilot provides; real roads by default, since offline distance is a straight line with a detour factor and roads need an OSRM or Valhalla server; time-of-day access bans and multi-day trips. The full list with plans is in docs/limitations.",
+          `Что работает сегодня, что добавляет пилот и что следующее в плане развития. Движок измерен на открытых эталонах и синтетических днях, при равном времени против четырёх открытых решателей, а ядро на Rust сверено с эталоном на Python. Пилот приносит данные перевозчика, дорожные матрицы OSRM или Valhalla с грузовым профилем, ставки и правила цехов. В плане развития — запрет въезда по часам суток, многодневные рейсы с суточным и недельным отдыхом, пробки и несколько рейсов в живом диспетчере. Сегодня такой день диспетчер отклоняет с кодом ошибки, так что неверный план до водителя не доходит. План развития — в docs/comparison.md, полный список — в docs/limitations.`,
+          `What works today, what a pilot adds and what comes next on the roadmap. The engine is measured on public instances and synthetic days, at equal time against four open solvers, and the Rust kernel is checked against the Python reference. A pilot brings the carrier's data, OSRM or Valhalla road matrices with a truck profile, its rates and workshop rules. On the roadmap: time-of-day access bans, multi-day trips with daily and weekly rest, rush hours and several trips in the live dispatcher. Today the dispatcher refuses such a day with an error code, so a wrong plan never reaches a driver. The roadmap is in docs/comparison.md, the full list in docs/limitations.`,
         ),
       });
       const cols = [
         {
-          head: t("Проверено", "Verified"),
+          head: t("Работает сегодня", "Works today"),
           mark: "✓",
           fill: C.accent3,
           items: [
@@ -1530,40 +1597,141 @@ class Deck {
           ],
         },
         {
-          head: t("Пока нет", "Not yet"),
-          mark: "…",
+          head: t("Добавляет пилот", "A pilot adds"),
+          mark: "+",
+          fill: C.accent1,
+          items: [
+            t(`${F.pilot.days} дней истории перевозчика: заявки, машины, фактические маршруты`, `${F.pilot.days} days of the carrier's history: orders, vehicles, actual routes`),
+            t("Дорожные матрицы OSRM или Valhalla с грузовым профилем", "Road matrices from OSRM or Valhalla with a truck profile"),
+            t("Ставки перевозчика и правила его цехов", "The carrier's rates and its workshop rules"),
+          ],
+        },
+        {
+          head: t("В плане развития", "On the roadmap"),
+          mark: "→",
           fill: HEX.gray,
           items: [
-            t("Данных перевозчика: их даёт пилот", "A carrier's data: a pilot provides it"),
-            t("Реальных дорог по умолчанию: офлайн расстояние — по прямой с коэффициентом извилистости, для дорог нужен OSRM или Valhalla", "Real roads by default: offline distance is a straight line with a detour factor; roads need OSRM or Valhalla"),
-            t("Запрета въезда по времени суток и многодневных рейсов с суточным отдыхом", "Time-of-day access bans and multi-day trips with daily rest"),
-            t("Пробок и нескольких рейсов в диспетчере заявок: такой день он отклоняет с кодом ошибки", "Rush hours and several trips in the in-day dispatcher: it rejects such a day with an error code"),
+            t("Запрет въезда по часам суток", "Time-of-day access bans"),
+            t("Многодневные рейсы с суточным и недельным отдыхом", "Multi-day trips with daily and weekly rest"),
+            t("Пробки и несколько рейсов в живом диспетчере; сегодня такой день он отклоняет с кодом ошибки", "Rush hours and several trips in the live dispatcher, which today refuses such a day with an error code"),
           ],
         },
       ];
-      const cw = (CW - 0.3) / 2;
+      const cw = (CW - 2 * 0.3) / 3;
       cols.forEach((col, i) => {
         const x = MX + i * (cw + 0.3);
-        this.card(s, `column ${i + 1}`, { x, y: TOP, w: cw, h: 3.85 });
-        this.badge(s, `column ${i + 1} mark`, col.mark, x + 0.3, TOP + 0.28, { size: 0.46, fill: col.fill });
-        this.text(s, `column ${i + 1} head`, col.head, { x: x + 0.92, y: TOP + 0.28, w: cw - 1.2, h: 0.46, fontSize: 20, bold: true, valign: "middle" });
+        this.card(s, `column ${i + 1}`, { x, y: TOP, w: cw, h: 3.75 });
+        this.badge(s, `column ${i + 1} mark`, col.mark, x + 0.28, TOP + 0.28, { size: 0.46, fill: col.fill });
+        this.text(s, `column ${i + 1} head`, col.head, { x: x + 0.9, y: TOP + 0.28, w: cw - 1.15, h: 0.46, fontSize: 18, bold: true, valign: "middle" });
         this.text(
           s,
           `column ${i + 1} items`,
-          col.items.map((item, k) => ({ text: item, options: { bullet: { indent: 18 }, breakLine: k < col.items.length - 1, paraSpaceAfter: 10 } })),
-          { x: x + 0.3, y: TOP + 1.0, w: cw - 0.6, h: 2.7, fontSize: 15, color: C.text1 },
+          col.items.map((item, k) => ({ text: item, options: { bullet: { indent: 16 }, breakLine: k < col.items.length - 1, paraSpaceAfter: 9 } })),
+          { x: x + 0.28, y: TOP + 0.98, w: cw - 0.5, h: 2.6, fontSize: 15, color: C.text1 },
         );
       });
     }
 
     pres.addSection({ title: SECTIONS.pilot });
 
-    // 16 ---------------------------------------------------------------- pilot
+    // 19 ---------------------------------------------------------------- path to a carrier
+    {
+      const sh = F.pilot.shadow_weeks;
+      const s = this.slide({
+        section: SECTIONS.pilot,
+        key: "19 path",
+        kicker: t("Путь к перевозчику", "Route to a carrier"),
+        title: t(
+          "Начинаем с проверки: она встаёт поверх любой системы",
+          "We start with the check: it sits on top of any system",
+        ),
+        source: t("docs/investor.md, раздел «С чего начинать» · docs/kamaz.md, раздел «Пилот»", "docs/investor.md, section on where to start (in Russian) · docs/kamaz.md, pilot section"),
+        notes: t(
+          `Новый планировщик означает смену системы перевозчика, а такие проекты идут годами. Проверка встаёт поверх любой системы: план выгружается в JSON, vrp-verify отвечает кодом 0, 2 или 3 и списком причин. Отсюда три ступени. Аудит плана: доля маршрутов без законного расписания, причины и минуты по каждому рейсу — это первые две недели пилота. Библиотека для разработчиков TMS: проверка и вставка заказа внутри их системы, через HTTP-сервис или Docker. Планировщик целиком — после теневого режима на ${this.range(sh)} недель и чередования смен, когда доверие заработано. Код открыт, так что перевозчик платит за проверку, внедрение и ответственность за результат.`,
+          `A new planner means changing a carrier's system, and such projects take years. A check sits on top of any system: the plan is exported as JSON, and vrp-verify answers with code 0, 2 or 3 and a list of reasons. Hence three stages. A plan audit: the share of routes with no legal schedule, the reasons and the minutes for each trip; this is the first two weeks of a pilot. A library for TMS developers: checking and order insertion inside their system, through the HTTP service or Docker. The full planner follows a ${this.range(sh)}-week shadow mode and alternating shifts, once trust is earned. The code is open, so a carrier pays for checking, rollout and accountability for the result.`,
+        ),
+      });
+      const items = [
+        [
+          t("Аудит плана", "Plan audit"),
+          t(
+            "Доля маршрутов без законного расписания, причины и минуты по каждому рейсу — для перевозчика или его заказчика.",
+            "The share of routes with no legal schedule, the reasons and the minutes for each trip, for a carrier or its customer.",
+          ),
+          t("Первые две недели пилота", "The first two weeks of a pilot"),
+        ],
+        [
+          t("Библиотека для TMS", "A library for TMS"),
+          t(
+            `Проверка и вставка заказа внутри чужой системы; вставка отвечает быстрее ${n(F.dispatch_p95_ms)}${NBSP}мс в 95% случаев.`,
+            `Checking and order insertion inside another system; an insertion answers in under ${n(F.dispatch_p95_ms)}${NBSP}ms in 95% of cases.`,
+          ),
+          t("В любой момент: HTTP-сервис и Docker", "Any time: the HTTP service and Docker"),
+        ],
+        [
+          t("Весь планировщик", "The full planner"),
+          t(
+            "Утренний план, заявки по ходу дня, маршрутные листы и цены заказов.",
+            "The morning plan, orders during the day, route sheets and order prices.",
+          ),
+          t(`После теневого режима на ${this.range(sh)} недель и чередования смен`, `After a ${this.range(sh)}-week shadow mode and alternating shifts`),
+        ],
+      ];
+      const pw = (CW - 2 * 0.3) / 3;
+      const ph = 2.75;
+      items.forEach(([head, body, when], i) => {
+        const x = MX + i * (pw + 0.3);
+        this.card(s, `stage ${i + 1}`, { x, y: TOP, w: pw, h: ph });
+        this.badge(s, `stage ${i + 1} number`, String(i + 1), x + 0.28, TOP + 0.28);
+        this.text(s, `stage ${i + 1} head`, head, { x: x + 0.9, y: TOP + 0.28, w: pw - 1.15, h: 0.46, fontSize: 18, bold: true, valign: "middle" });
+        this.text(s, `stage ${i + 1} body`, body, { x: x + 0.28, y: TOP + 0.98, w: pw - 0.56, h: 1.1, color: C.text1 });
+        this.text(s, `stage ${i + 1} when`, when, { x: x + 0.28, y: TOP + ph - 0.62, w: pw - 0.56, h: 0.4, fontSize: 14, bold: true, color: C.accent1, valign: "bottom" });
+        if (i < 2) {
+          s.addShape(pres.ShapeType.line, {
+            objectName: `${s.key}: arrow ${i + 1}`,
+            x: x + pw + 0.04,
+            y: TOP + 0.51,
+            w: 0.22,
+            h: 0,
+            line: { color: HEX.gray, width: 2, endArrowType: "triangle" },
+          });
+        }
+      });
+      const by = TOP + ph + 0.25;
+      this.text(
+        s,
+        "how",
+        [
+          { text: t("Системе перевозчика менять ничего не нужно: ", "Nothing in the carrier's system has to change: "), options: { bold: true } },
+          { text: t("план выгружается в JSON, а\u00a0", "the plan is exported as JSON, and ") },
+          { text: "mobiroute vrp-verify", options: { fontFace: "Courier New", bold: true } },
+          { text: t(" отвечает кодом 0, 2 или 3 и списком причин с минутами.", " answers with code 0, 2 or 3 and a list of reasons with minutes.") },
+        ],
+        { x: MX, y: by, w: CW, h: 0.65, fontSize: 16, color: C.text1 },
+      );
+      this.card(s, "model", { x: MX, y: by + 0.72, w: CW, h: 0.75, rectRadius: 0.12 });
+      this.text(
+        s,
+        "model text",
+        [
+          { text: t("Бизнес-модель. ", "Business model. "), options: { bold: true } },
+          {
+            text: t(
+              "Код открыт под MIT и бесплатен: перевозчик платит за проверку, внедрение и ответственность за результат.",
+              "The code is MIT-licensed, with no licence fee: a carrier pays for checking, rollout and accountability for the result.",
+            ),
+          },
+        ],
+        { x: MX + 0.3, y: by + 0.72, w: CW - 0.6, h: 0.75, valign: "middle", color: C.text1 },
+      );
+    }
+
+    // 20 ---------------------------------------------------------------- pilot
     {
       const p = F.pilot;
       const s = this.slide({
         section: SECTIONS.pilot,
-        key: "16 pilot",
+        key: "20 pilot",
         kicker: t("Пилот", "Pilot"),
         title: t(
           "Пилот: две недели на истории перевозчика, бесплатно, данные не покидают его серверы",
@@ -1571,8 +1739,8 @@ class Deck {
         ),
         source: t("Протокол пилота: docs/kamaz.md, раздел «Пилот» · vrp-import, vrp-verify, vrp-compare", "Pilot protocol: docs/kamaz.md, section ‘Пилот’ (in Russian) · vrp-import, vrp-verify, vrp-compare"),
         notes: t(
-          `Пилот — ретроспектива на истории перевозчика, на его серверах под NDA. Первая неделя: выгрузка ${p.days} рабочих дней, проверка фактических планов тем же верификатором и пересчёт тех же дней: заявки по ходу смены, за 30 и 60 минут, план смены утром. Вторая неделя: сравнение с фактом и отчёт в рублях по ставкам перевозчика. Ретроспектива даёт верхнюю оценку; реализованный эффект на парке измеряют теневой режим и чередование по сменам. Метрики и правило остановки фиксируются до старта.`,
-          `The pilot is a retrospective on a carrier's history, on its servers under an NDA. Week one: an export of ${p.days} working days, the actual plans checked by the same verifier, and the same days re-planned with orders during the shift, 30 and 60 minutes ahead, and a shift plan in the morning. Week two: a comparison with what happened and a report in roubles at the carrier's rates. A retrospective gives an upper bound; a shadow mode and alternating shifts measure the effect realised on the fleet. Metrics and the stop rule are fixed before the start.`,
+          `Пилот — ретроспектива на истории перевозчика, на его серверах под NDA. Первая неделя: выгрузка ${p.days} рабочих дней, проверка фактических планов тем же верификатором и пересчёт тех же дней: заявки по ходу смены, за 30 и 60 минут, план смены утром. Вторая неделя: сравнение с фактом и отчёт в рублях по ставкам перевозчика. Ретроспектива показывает потенциал, а теневой режим и чередование смен переводят его в эффект на парке. Метрики и правило остановки записываются до старта.`,
+          `The pilot is a retrospective on a carrier's history, on its servers under an NDA. Week one: an export of ${p.days} working days, the actual plans checked by the same verifier, and the same days re-planned with orders during the shift, 30 and 60 minutes ahead, and a shift plan in the morning. Week two: a comparison with what happened and a report in roubles at the carrier's rates. A retrospective shows the potential, and a shadow mode with alternating shifts turns it into an effect on the fleet. Metrics and the stop rule are written down before the start.`,
         ),
       });
       const phases = [
@@ -1630,37 +1798,37 @@ class Deck {
       });
     }
 
-    // 17 ---------------------------------------------------------------- next steps
+    // 21 ---------------------------------------------------------------- next steps
     {
       const s = this.slide({
         layout: "DARK",
         section: SECTIONS.pilot,
-        key: "17 next",
+        key: "21 next",
         kicker: t("Дальше", "Next"),
-        title: t("Посмотреть, проверить, повторить", "See it, check it, reproduce it"),
+        title: t("Любую цифру из презентации можно проверить самому", "Every figure in this deck can be checked on your own"),
         notes: t(
-          "Три шага для тех, кто хочет проверить сам. Сайт показывает всё в браузере: проверку маршрута, маршрутные листы, цены заказов и сравнения. docs/reading.md за пять минут объясняет, какое решение принимает программа, какой метод когда и где проходят границы модели. А одна команда строит маршрутные листы синтетического дня на своей машине. QR-код ведёт на сайт; там же лежит эта презентация в PDF и PowerPoint.",
-          "Three steps for anyone who wants to check for themselves. The site shows everything in a browser: checking a route, route sheets, order prices and comparisons. docs/reading.md explains in five minutes what the program decides, which method to use when and where the model ends. And one command builds the route sheets of the synthetic day on your own machine. The QR code leads to the site, where this deck is also available as PDF and PowerPoint.",
+          "Всё открыто, и проверка не требует ни звонка, ни NDA. Сайт показывает всё в браузере: проверку маршрута, маршрутные листы, цены заказов и сравнения. docs/reading.md за пять минут объясняет, какое решение принимает программа, какой метод когда и где проходят границы модели. Одна команда строит маршрутные листы синтетического дня на своём компьютере. QR-код ведёт на сайт, там же эта презентация в PDF и PowerPoint.",
+          "Everything is open, and checking it takes neither a call nor an NDA. The site shows it all in a browser: checking a route, route sheets, order prices and comparisons. docs/reading.md explains in five minutes what the program decides, which method to use when and where the model ends. One command builds the route sheets of the synthetic day on your own computer. The QR code leads to the site, which also holds this deck as PDF and PowerPoint.",
         ),
       });
       const rows = [
         {
-          head: t("Посмотреть", "See it"),
+          head: t("Открыть сайт", "Open the site"),
           body: [
             { text: t("Сайт с интерактивными примерами: ", "The site with interactive examples: "), options: { color: C.accent6 } },
             { text: "konkovdv.github.io/SynAPS-MobiRoute", options: { color: C.accent5, hyperlink: { url: LINK.site, tooltip: t("Сайт проекта", "Project site") } } },
           ],
         },
         {
-          head: t("Проверить", "Check it"),
+          head: t("Прочитать за пять минут", "Read for five minutes"),
           body: [
-            { text: t("Пять минут чтения: ", "A five-minute read: "), options: { color: C.accent6 } },
+            
             { text: "docs/reading.md", options: { color: C.accent5, hyperlink: { url: LINK.reading, tooltip: "docs/reading.md" } } },
-            { text: t(" — какое решение принимает программа и где границы модели", ": what the program decides and where the model ends"), options: { color: C.accent6 } },
+            { text: t(" — какое решение принимает программа, какой метод когда и где границы модели", ": what the program decides, which method to use when and where the model ends"), options: { color: C.accent6 } },
           ],
         },
         {
-          head: t("Повторить", "Reproduce it"),
+          head: t("Запустить у себя", "Run it yourself"),
           body: [
             { text: "mobiroute vrp-solve --geo examples/chelny-day.geo.json", options: { color: C.background1, fontFace: "Courier New", fontSize: 13, breakLine: true } },
             { text: "    --sheets --out-dir out-chelny", options: { color: C.background1, fontFace: "Courier New", fontSize: 13 } },
@@ -1677,8 +1845,8 @@ class Deck {
         s,
         "legal",
         t(
-          "Независимый проект по открытым источникам; не связан с упомянутыми компаниями и проектами. Нормы права описаны как ограничения модели, это не юридическая консультация.",
-          "An independent project built from public sources; not affiliated with the companies or projects mentioned. Legal rules are described as model constraints, not legal advice.",
+          "Независимый проект. Компании и продукты названы по открытым источникам.",
+          "An independent project. Companies and products are named from public sources.",
         ),
         { x: MX, y: 6.12, w: 6.7, h: 0.6, fontSize: 10, color: C.accent6 },
       );
@@ -1704,33 +1872,33 @@ class Deck {
 
     pres.addSection({ title: SECTIONS.appendix });
 
-    // 18 ---------------------------------------------------------------- questions
+    // 22 ---------------------------------------------------------------- questions
     {
       const o = F.ortools;
       const s = this.slide({
         section: SECTIONS.appendix,
-        key: "18 questions",
+        key: "22 questions",
         kicker: t("Приложение", "Appendix"),
         title: t("Короткие ответы на частые вопросы", "Short answers to common questions"),
         source: t("Подробнее: docs/reading.md, docs/comparison.md, docs/limitations.ru.md", "More: docs/reading.md, docs/comparison.md, docs/limitations.md"),
         notes: t(
-          "Шесть вопросов, которые задают чаще всего. Если вопроса нет на слайде, ответ, скорее всего, в docs/reading.md или в docs/comparison.md: там сравнение с OR-Tools, VROOM, PyVRP, jsprit, Timefold и Яндекс Маршрутизацией.",
-          "The six questions asked most often. If a question is not on the slide, the answer is most likely in docs/reading.md or in docs/comparison.md, which compares the engine with OR-Tools, VROOM, PyVRP, jsprit, Timefold and Yandex Routing.",
+          "Шесть вопросов, которые задают чаще всего. Остальные ответы — в docs/reading.md и docs/comparison.md: там сравнение с OR-Tools, VROOM, PyVRP, jsprit, Timefold и Яндекс Маршрутизацией.",
+          "The six questions asked most often. The other answers are in docs/reading.md and docs/comparison.md, which compares the engine with OR-Tools, VROOM, PyVRP, jsprit, Timefold and Yandex Routing.",
         ),
       });
       const qa = [
         [
           t("Чем это лучше OR-Tools?", "Why not just OR-Tools?"),
           t(
-            `При равных ${o.seconds} с на ${o.instances} задачах ALNS лучше на ${o.better} и не хуже ни на одной. OR-Tools остаётся в коде как базовая линия.`,
-            `With the same ${o.seconds} s on ${o.instances} instances ALNS is better on ${o.better} and worse on none. OR-Tools stays in the code as the baseline.`,
+            `При равных ${o.seconds} с на ${o.instances} задачах ALNS лучше на ${o.better}, на остальных ${o.equal} — вровень. OR-Tools остаётся в коде базовой линией.`,
+            `With the same ${o.seconds} s on ${o.instances} instances ALNS wins ${o.better} and ties the other ${o.equal}. OR-Tools stays in the code as the baseline.`,
           ),
         ],
         [
           t("Зачем точные методы?", "Why exact methods?"),
           t(
-            `Они доказывают оптимум малых задач и проверяют эвристику: на ${F.exact_match.instances} задачах из ${F.exact_match.instances} ALNS с ним совпал.`,
-            `They prove the optimum of small instances and keep the heuristic honest: ALNS matched it on ${F.exact_match.instances} of ${F.exact_match.instances}.`,
+            `Они доказывают оптимум малых задач и держат эвристику в тонусе: на ${F.exact_match.instances} задачах из ${F.exact_match.instances} ALNS с ним совпал.`,
+            `They prove the optimum of small instances and keep the heuristic sharp: ALNS matched it on ${F.exact_match.instances} of ${F.exact_match.instances}.`,
           ),
         ],
         [
@@ -1743,15 +1911,15 @@ class Deck {
         [
           t("Нужны реальные дороги?", "Are real roads needed?"),
           t(
-            "Для пилота — да: матрицы даёт сервер OSRM или Valhalla с грузовым профилем. Офлайн расстояние считается по прямой.",
-            "For a pilot, yes: an OSRM or Valhalla server with a truck profile gives the matrices. Offline, distance is a straight line.",
+            "Для пилота — да, и это готово: матрицы даёт сервер OSRM или Valhalla с грузовым профилем.",
+            "For a pilot, yes, and it is ready: an OSRM or Valhalla server with a truck profile provides the matrices.",
           ),
         ],
         [
           t("Сколько это стоит?", "What does it cost?"),
           t(
-            "Код открыт под MIT, лицензионного платежа нет. Пилот бесплатный; затраты — интеграция и сопровождение.",
-            "The code is MIT-licensed, with no licence fee. The pilot is free; the costs are integration and support.",
+            "Код открыт под MIT, платы за лицензию нет. Пилот бесплатный; деньги идут на внедрение и сопровождение.",
+            "The code is MIT-licensed, with no licence fee. The pilot is free; the money goes into rollout and support.",
           ),
         ],
         [
@@ -1773,6 +1941,43 @@ class Deck {
       });
     }
 
+    // 23 ---------------------------------------------------------------- glossary
+    {
+      const s = this.slide({
+        section: SECTIONS.appendix,
+        key: "23 glossary",
+        kicker: t("Приложение", "Appendix"),
+        title: t("Словарь: десять терминов со слайдов", "Glossary: ten terms from the slides"),
+        source: t("Подробнее — docs/reading.md, математика — docs/mathematical-formulation.ru.md", "More in docs/reading.md; the mathematics is in docs/mathematical-formulation.md"),
+        notes: t(
+          "Короткие определения терминов, которые встречаются на слайдах. Подробнее — в docs/reading.md, математика с доказательствами — в docs/mathematical-formulation.",
+          "Short definitions of the terms used on the slides. More in docs/reading.md; the mathematics with proofs is in docs/mathematical-formulation.",
+        ),
+      });
+      const terms = [
+        ["ALNS", t("Эвристика поиска: раз за разом разрушает часть плана и собирает заново, а удачным ходам даёт больший вес.", "A search heuristic: it keeps destroying part of the plan and rebuilding it, giving more weight to moves that pay off.")],
+        ["CP-SAT, MIP", t("Точные методы: находят оптимум и доказывают, что лучше нет. Работают на малых задачах.", "Exact methods: they find the optimum and prove nothing is better. They work on small instances.")],
+        [t("Верификатор", "Verifier"), t("Отдельный код, который заново считает время, груз, перерывы и стоимость плана; с поиском кода не делит.", "Separate code that recomputes a plan's times, loads, breaks and cost; it shares no code with the search.")],
+        [t("Сертификат", "Certificate"), t("Цикл отрицательного веса в графе правил: доказательство, что расписания нет, и число недостающих минут.", "A negative-weight cycle in the graph of rules: proof that no schedule exists, with the minutes missing.")],
+        [t("Эталон", "Benchmark"), t("Открытая задача из литературы с опубликованным лучшим известным решением.", "A public instance from the literature with a published best known solution.")],
+        [t("Разрыв", "Gap"), t("На сколько процентов план дороже лучшего известного решения.", "How much more a plan costs than the best known solution, in per cent.")],
+        ["VRPTW, PDPTW, DARP", t("Развоз с окнами; забор и доставка в одном рейсе; перевозка людей с лимитом времени в пути.", "Delivery with time windows; pickup and delivery on one trip; passenger trips with a ride-time limit.")],
+        [t("LP-оценка", "LP bound"), t("Нижняя граница стоимости: дешевле план из данного набора маршрутов не бывает.", "A lower bound on cost: no plan built from a given set of routes can be cheaper.")],
+        [t("Порожний пробег", "Empty running"), t("Километры без груза: от выгрузки до следующей погрузки.", "Kilometres driven without cargo, from a drop to the next pickup.")],
+        [t("Теневой режим", "Shadow mode"), t("Движок планирует рядом с диспетчером на тех же заявках, а парк работает как прежде.", "The engine plans alongside the dispatcher on the same orders while the fleet works as before.")],
+      ];
+      const rule = (pt) => [null, null, { type: "solid", pt, color: HEX.line }, null];
+      const head = (value) => ({ text: value, options: { bold: true, fontSize: 12, color: C.text2, lang: this.L, border: rule(1), margin: [2, 8, 6, 0] } });
+      const term = (value) => ({ text: value, options: { fontSize: 14, bold: true, color: C.accent1, lang: this.L, valign: "top", border: rule(0.75), margin: [6, 8, 6, 0] } });
+      const meaning = (value) => ({ text: value, options: { fontSize: 14, color: C.text1, lang: this.L, valign: "top", border: rule(0.75), margin: [6, 8, 6, 0] } });
+      const gw = (CW - 0.4) / 2;
+      [terms.slice(0, 5), terms.slice(5)].forEach((part, i) => {
+        const rows = [[head(t("Термин", "Term")), head(t("Что значит", "What it means"))], ...part.map(([a, b]) => [term(a), meaning(b)])];
+        s.addTable(rows, { objectName: `${s.key}: table ${i + 1}`, x: MX + i * (gw + 0.4), y: TOP, w: gw, colW: [1.85, gw - 1.85] });
+      });
+    }
+
+    for (const [s, source] of this.sources) s.addText(this.sourceRuns(source), { placeholder: "source", lang: this.L });
     const file = path.join(OUT, `SynAPS-MobiRoute.${this.lang}.pptx`);
     await pres.writeFile({ fileName: file, compression: true });
     await applyTheme(file, THEME);
@@ -1815,7 +2020,10 @@ async function applyTheme(file, theme) {
     const dash = [...body.matchAll(/<a:prstDash val="([^"]*)"/g)].find((m) => !DASHES.includes(m[1]));
     if (dash) throw new Error(`${name}: <a:prstDash val="${dash[1]}"> is not a dash style`);
     if (/^ppt\/slides\/slide\d+\.xml$/.test(name)) {
-      const typo = body.replace(/<a:t>([^<]*)<\/a:t>/g, (_, t) => `<a:t>${nbsp(t)}</a:t>`);
+      // Every table on the slides opens with a header row; say so, for screen readers.
+      const typo = body
+        .replace(/<a:t>([^<]*)<\/a:t>/g, (_, t) => `<a:t>${nbsp(t)}</a:t>`)
+        .replaceAll("<a:tblPr/>", '<a:tblPr firstRow="1"/>');
       if (typo !== body) { body = typo; zip.file(name, body); }
     }
     if (body.includes('<c:crossesAt val="autoZero"/>')) {

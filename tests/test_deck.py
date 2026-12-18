@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import tomllib
@@ -24,10 +25,28 @@ def _slides(lang: str) -> list[str]:
     return [t.replace("\u00a0", " ") for t in texts]
 
 
+def _titles(lang: str) -> list[str]:
+    """The title of every slide, in order, as plain text."""
+    with zipfile.ZipFile(DECK / f"SynAPS-MobiRoute.{lang}.pptx") as pptx:
+        names = [n for n in pptx.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+        names.sort(key=lambda n: int(re.findall(r"\d+", n)[0]))
+        titles = []
+        for name in names:
+            xml = pptx.read(name).decode()
+            shape = next(
+                m.group(0)
+                for m in re.finditer(r"<p:sp>.*?</p:sp>", xml, re.S)
+                if re.search(r'<p:ph\b[^>]*\btype="title"', m.group(0))
+            )
+            text = html.unescape("".join(re.findall(r"<a:t>([^<]*)</a:t>", shape)))
+            titles.append(" ".join(text.split()))
+    return titles
+
+
 def test_deck_files_and_previews_are_published() -> None:
     for lang in LANGS:
         slides = _slides(lang)
-        assert len(slides) == 21
+        assert len(slides) == 23
         pdf = (DECK / f"SynAPS-MobiRoute.{lang}.pdf").read_bytes()
         assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == len(slides)
         previews = sorted((DECK / lang).glob("*.webp"))
@@ -73,3 +92,40 @@ def test_slides_carry_the_key_numbers_and_no_overclaims() -> None:
         assert any(suite in slide for slide in slides)
         for phrase in BANNED:
             assert phrase.lower() not in text, (lang, phrase)
+
+
+def test_the_site_names_every_slide_by_its_title() -> None:
+    site = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    for lang, word in (("ru", "Слайд"), ("en", "Slide")):
+        found = re.findall(rf'src="deck/{lang}/\d+\.webp" alt="{word} (\d+): ([^"]*)"', site)
+        titles = _titles(lang)
+        assert [int(no) for no, _ in found] == list(range(1, len(titles) + 1))
+        assert [html.unescape(t) for _, t in found] == titles
+
+
+def test_pdfs_are_tagged_with_a_bookmark_per_slide() -> None:
+    for lang, code in (("ru", rb"ru(?:-|\\055)RU"), ("en", rb"en(?:-|\\055)US")):
+        pdf = (DECK / f"SynAPS-MobiRoute.{lang}.pdf").read_bytes()
+        assert b"/StructTreeRoot" in pdf and b"/Marked true" in pdf
+        assert b"/Outlines" in pdf and b"/UseOutlines" in pdf
+        assert re.search(rb"/Lang \(" + code + rb"\)", pdf)
+
+
+def test_every_source_link_on_the_slides_points_to_a_file_in_the_repository() -> None:
+    repo = "https://github.com/KonkovDV/SynAPS-MobiRoute/"
+    for lang in LANGS:
+        with zipfile.ZipFile(DECK / f"SynAPS-MobiRoute.{lang}.pptx") as pptx:
+            rels = [
+                n
+                for n in pptx.namelist()
+                if re.fullmatch(r"ppt/slides/_rels/slide\d+\.xml\.rels", n)
+            ]
+            targets = [
+                t for n in rels for t in re.findall(r'Target="([^"]+)"', pptx.read(n).decode())
+            ]
+        links = [t for t in targets if t.startswith(repo)]
+        assert len(links) >= 20, lang
+        for link in links:
+            kind, branch, rel = link[len(repo) :].split("/", 2)
+            assert (kind, branch) in {("blob", "main"), ("tree", "main")}, link
+            assert (ROOT / rel).exists(), link

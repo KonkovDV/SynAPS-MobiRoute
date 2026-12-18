@@ -3,11 +3,17 @@
 ## Unreleased
 
 ### Added
-- Slides in Russian and English, 21 each (with why now, the product path and world practice), as PDF and PowerPoint with speaker
-  notes: `site/deck/`, shown on the site (a strip of previews, each opens its
-  page) and in both READMEs. One pptxgenjs script builds both languages from
-  `deck/facts.json`, where every figure names its source; `deck/render.py`
-  makes the PDFs and previews. See `deck/README.md`.
+- Slides in Russian and English, 23 each, as PDF and PowerPoint with speaker
+  notes: why now, how the check works, the comparison with OR-Tools, PyVRP,
+  VROOM and Yandex Routing, the effect in kilometres and roubles, world
+  practice, scope and roadmap, the path to a carrier and the pilot, a FAQ and
+  a glossary. Shown on the site (a strip of previews, each named by its slide
+  title and opening its page) and in both READMEs. One pptxgenjs script builds
+  both languages from `deck/facts.json`, where every figure names its source;
+  each source line links to the file in the repository, and the build stops
+  if the file is missing. `deck/render.py` makes tagged PDFs with the
+  document language and a bookmark per slide, and the previews. See
+  `deck/README.md`.
 - `mobiroute serve` and a `Dockerfile`: the engine as an HTTP JSON service on the
   standard library. `GET /healthz` for probes, `POST /v1/solve` (`alns`, `exact`
   or `auto`; `auto` returns the choice and its reason), `POST /v1/verify` for a

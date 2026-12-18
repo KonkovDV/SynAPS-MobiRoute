@@ -42,12 +42,14 @@ verifier recomputes every plan, wherever it comes from.
 
 ## Slides
 
-[![Cover of the deck: ‘Routes for a mixed fleet’, 21 slides](site/deck/en/01.webp)](site/deck/SynAPS-MobiRoute.en.pdf)
+[![Cover of the deck: ‘Routes for a mixed fleet’, 23 slides](site/deck/en/01.webp)](site/deck/SynAPS-MobiRoute.en.pdf)
 
-Twenty-one slides for a meeting or a send-out: the problem and why it
-matters now, the evidence, the effect, world practice, the model's limits
-and the pilot. Every figure on a slide names the
-document that checks it. [PDF](site/deck/SynAPS-MobiRoute.en.pdf) ·
+Twenty-three slides for a meeting or a send-out: the problem and why it
+matters now, the evidence, a comparison with OR-Tools, PyVRP, VROOM and
+Yandex Routing, the effect in kilometres and roubles, world practice, the
+route to a carrier and the pilot. Every figure links to the document that
+checks it; the PDF has a bookmark per slide and tags for screen readers.
+[PDF](site/deck/SynAPS-MobiRoute.en.pdf) ·
 [PowerPoint with speaker notes](site/deck/SynAPS-MobiRoute.en.pptx) ·
 [Russian slides](site/deck/SynAPS-MobiRoute.ru.pdf) ·
 [all slides on the site](https://konkovdv.github.io/SynAPS-MobiRoute/?lang=en#deck).
@@ -431,7 +433,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 1088 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1091 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one
@@ -473,22 +475,26 @@ truck 2,160. Details are in the
   without a vehicle. In that case the CLI lists those orders and names the
   ones no vehicle type can carry.
 
-## Limitations
+## Scope
 
-- The engine is measured on public benchmarks and synthetic days; a carrier's
-  data is the next step, through the [pilot protocol](docs/kamaz.md#пилот).
-- Offline matrices are straight-line distances times a detour factor; real
-  roads need an OSRM or Valhalla server.
-- The live dispatcher plans drivers' breaks from the driving already done.
-  Re-optimisation starts from the same counter, so it does not propose an
-  order of stops that only a fresh driver could drive, and a break already
-  begun is not moved. The OR-Tools re-solve policy refuses a day with
-  breaks, because the OR-Tools baseline does not schedule drivers' breaks.
-  The dispatcher refuses a day with rush hours or several trips with an
-  error code, and a ride limit has to be written as a delivery deadline.
-- There are no time-of-day truck bans and no multi-day trips with daily rest.
+- The figures come from public benchmarks and synthetic days; a pilot
+  computes the saving on a carrier's data, following the
+  [pilot protocol](docs/kamaz.md#пилот).
+- Real roads come from an OSRM or Valhalla server; without one, matrices are
+  straight-line distances times a detour factor.
+- The live dispatcher places drivers' breaks from the driving already done,
+  and re-optimisation starts from the same counter: the search never proposes
+  an order of stops that only a fresh driver could drive, and a break already
+  begun stays put. Rush hours and several trips go to the morning plan, and
+  the dispatcher refuses such a day with an error code. A ride limit reaches
+  the dispatcher as a delivery deadline. The OR-Tools re-solve policy refuses
+  a day with breaks, because the OR-Tools baseline does not schedule drivers'
+  breaks.
+- On the [roadmap](docs/comparison.md#english-summary): time-of-day truck
+  bans, multi-day trips with daily and weekly rest, rush hours and several
+  trips in the live dispatcher.
 
-The full list and the roadmap are in [docs/limitations.md](docs/limitations.md).
+The full list is in [docs/limitations.md](docs/limitations.md).
 
 ## Documentation
 
