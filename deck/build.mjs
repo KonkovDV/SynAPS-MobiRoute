@@ -1608,7 +1608,7 @@ class Deck {
 }
 
 // ---------------------------------------------------------------- theme writer
-// The same steps as the pptx skill's apply_theme.js: pptxgenjs writes Office's palette into
+// pptxgenjs writes Office's stock palette into
 // the theme, so the deck's own colours go in after writeFile(), together with two fixes for
 // faults that make PowerPoint offer a repair.
 
