@@ -42,10 +42,11 @@ verifier recomputes every plan, wherever it comes from.
 
 ## Slides
 
-[![Cover of the deck: ‘Routes for a mixed fleet’, 18 slides](site/deck/en/01.webp)](site/deck/SynAPS-MobiRoute.en.pdf)
+[![Cover of the deck: ‘Routes for a mixed fleet’, 21 slides](site/deck/en/01.webp)](site/deck/SynAPS-MobiRoute.en.pdf)
 
-Eighteen slides for a meeting or a send-out: the problem, the evidence, the
-effect, the model's limits and the pilot. Every figure on a slide names the
+Twenty-one slides for a meeting or a send-out: the problem and why it
+matters now, the evidence, the effect, world practice, the model's limits
+and the pilot. Every figure on a slide names the
 document that checks it. [PDF](site/deck/SynAPS-MobiRoute.en.pdf) ·
 [PowerPoint with speaker notes](site/deck/SynAPS-MobiRoute.en.pptx) ·
 [Russian slides](site/deck/SynAPS-MobiRoute.ru.pdf) ·

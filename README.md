@@ -39,16 +39,17 @@ Rust и даёт ровно те же планы, что эталонная ре
 
 ## Презентация
 
-[![Обложка презентации: «Маршруты для смешанного парка», 18 слайдов](site/deck/ru/01.webp)](site/deck/SynAPS-MobiRoute.ru.pdf)
+[![Обложка презентации: «Маршруты для смешанного парка», 21 слайд](site/deck/ru/01.webp)](site/deck/SynAPS-MobiRoute.ru.pdf)
 
-18 слайдов для встречи и рассылки: задача, доказательства, эффект, границы
-модели и пилот. У каждой цифры на слайде указан документ, где её можно
-проверить. [PDF](site/deck/SynAPS-MobiRoute.ru.pdf) ·
-[PowerPoint с заметками докладчика](site/deck/SynAPS-MobiRoute.ru.pptx) ·
-[English slides](site/deck/SynAPS-MobiRoute.en.pdf) ·
-[все слайды на сайте](https://konkovdv.github.io/SynAPS-MobiRoute/#deck).
-Обе версии собирает один скрипт из [deck/facts.json](deck/facts.json), как —
-в [deck/README.md](deck/README.md).
+21 слайд для встречи и рассылки: задача и почему она важна сейчас,
+доказательства, эффект, мировые практики, границы модели и пилот. У каждой
+цифры на слайде указан документ, где её можно проверить.
+[PDF](site/deck/SynAPS-MobiRoute.ru.pdf) · [PowerPoint с заметками
+докладчика](site/deck/SynAPS-MobiRoute.ru.pptx) · [English
+slides](site/deck/SynAPS-MobiRoute.en.pdf) · [все слайды на
+сайте](https://konkovdv.github.io/SynAPS-MobiRoute/#deck). Обе версии
+собирает один скрипт из [deck/facts.json](deck/facts.json), как — в
+[deck/README.md](deck/README.md).
 
 ## Быстрый старт
 

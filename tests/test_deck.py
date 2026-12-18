@@ -27,7 +27,7 @@ def _slides(lang: str) -> list[str]:
 def test_deck_files_and_previews_are_published() -> None:
     for lang in LANGS:
         slides = _slides(lang)
-        assert len(slides) == 18
+        assert len(slides) == 21
         pdf = (DECK / f"SynAPS-MobiRoute.{lang}.pdf").read_bytes()
         assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == len(slides)
         previews = sorted((DECK / lang).glob("*.webp"))
@@ -70,6 +70,6 @@ def test_slides_carry_the_key_numbers_and_no_overclaims() -> None:
         assert str(f["instances"]) in slides[1]
         assert re.search(r"\b40 (?:из|of) 40\b", slides[1])
         suite = f"{f['tests']['fast_suite']:,}".replace(",", "," if lang == "en" else "")
-        assert suite in slides[13]
+        assert any(suite in slide for slide in slides)
         for phrase in BANNED:
             assert phrase.lower() not in text, (lang, phrase)

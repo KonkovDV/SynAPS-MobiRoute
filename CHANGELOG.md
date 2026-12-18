@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- Slides in Russian and English, 18 each, as PDF and PowerPoint with speaker
+- Slides in Russian and English, 21 each (with why now, the product path and world practice), as PDF and PowerPoint with speaker
   notes: `site/deck/`, shown on the site (a strip of previews, each opens its
   page) and in both READMEs. One pptxgenjs script builds both languages from
   `deck/facts.json`, where every figure names its source; `deck/render.py`

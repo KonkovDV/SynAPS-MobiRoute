@@ -447,6 +447,70 @@ class Deck {
       });
     }
 
+    // 3a ---------------------------------------------------------------- why now
+    {
+      const u = F.ups_orion;
+      const s = this.slide({
+        section: SECTIONS.problem,
+        key: "03a why now",
+        kicker: t("Почему сейчас", "Why now"),
+        title: t(
+          "Правила для водителей и рейсов строже, а план до выезда по-прежнему никто не проверяет",
+          "Rules for drivers and trips are tightening, yet nobody checks a plan before departure",
+        ),
+        source: t(
+          "Приказы Минтранса № 160 и 485, 140-ФЗ: docs/investor.md · UPS ORION: INFORMS, 2016, оценка UPS",
+          "Transport ministry orders 160 and 485, law 140-FZ: docs/investor.md · UPS ORION: INFORMS, 2016, UPS estimate",
+        ),
+        notes: t(
+          `Диспетчерская система выдаёт план, и до выезда никто не проверяет, что его можно выполнить по правилам. Ошибку замечают, когда машина уже опоздала или водитель нарушил режим отдыха. Тем временем правила строже: с 1 сентября 2026 года действует приказ Минтранса № 160 о режиме труда и отдыха, в тот же день стали обязательны электронные перевозочные документы, а с 1 марта 2027 года тахографы ставят только из госреестра. Мировой ориентир — UPS ORION: по оценке UPS, оптимизация маршрутов экономит около ${u.miles_m} млн миль и ${u.gallons_m} млн галлонов топлива в год. Но путь от идеи до полного внедрения занял больше ${u.years} лет: эффект дали данные о реальных днях и доверие водителей, а не один алгоритм. Поэтому здесь начинают с проверки плана и ретроспективы на истории перевозчика.`,
+          `A dispatch system issues a plan, and nobody checks before departure that it can be driven within the rules. The error shows when the vehicle is already late or the driver has broken the rest rules. Meanwhile the rules are tightening: since 1 September 2026 a new Ministry of Transport order on drivers' working and rest time applies, electronic transport documents became mandatory the same day, and from 1 March 2027 tachographs must come from the state register. The world reference is UPS ORION: by UPS's estimate, route optimisation saves about ${u.miles_m} million miles and ${u.gallons_m} million gallons of fuel a year. But it took more than ${u.years} years from idea to full deployment: the effect came from data on real days and from drivers' trust, not from an algorithm alone. That is why this project starts with checking plans and a retrospective on a carrier's history.`,
+        ),
+      });
+      const lw = 6.55;
+      this.text(s, "rules head", t("Что меняется в России", "What changes in Russia"), { x: MX, y: TOP, w: lw, h: 0.4, fontSize: 16, bold: true });
+      const rules = [
+        ["01.09.2026", t("Приказ Минтранса № 160: новый режим труда и отдыха водителей", "Ministry of Transport order 160: new working and rest time rules for drivers")],
+        ["01.09.2026", t("Электронные перевозочные документы обязательны (140-ФЗ): план и факт рейса есть в цифре", "Electronic transport documents are mandatory (law 140-FZ): a trip's plan and actuals become digital")],
+        ["01.03.2027", t("Тахографы — только из госреестра и только в зарегистрированных мастерских (приказ № 485)", "Tachographs only from the state register, fitted only in registered workshops (order 485)")],
+      ];
+      rules.forEach(([date, body], i) => {
+        const y = TOP + 0.6 + i * 0.9;
+        this.text(s, `rule ${i + 1} date`, date, { x: MX, y, w: 1.75, h: 0.5, fontSize: 18, bold: true, color: C.accent4 });
+        this.text(s, `rule ${i + 1} body`, body, { x: MX + 1.85, y, w: lw - 1.85, h: 0.85, color: C.text1 });
+      });
+      this.text(
+        s,
+        "point",
+        t(
+          "Чем больше планов составляют программы, тем нужнее проверка, которая отвечает не «похоже на правду», а «расписание есть» или «не хватает 8,8 минуты».",
+          "The more plans software writes, the more a check is needed that answers not ‘looks right’ but ‘a schedule exists’ or ‘8.8 minutes are missing’.",
+        ),
+        { x: MX, y: 5.6, w: lw, h: 0.95, fontSize: 15, bold: true },
+      );
+      const cx = 7.55;
+      const cw = W - MX - cx;
+      this.card(s, "case", { x: cx, y: TOP, w: cw, h: 4.37 });
+      this.text(s, "case head", t("Мировой ориентир: UPS ORION", "World reference: UPS ORION"), { x: cx + 0.3, y: TOP + 0.25, w: cw - 0.6, h: 0.4, fontSize: 16, bold: true });
+      this.text(s, "case value", t(`≈ ${u.miles_m} млн миль`, `≈ ${u.miles_m} million miles`), { x: cx + 0.3, y: TOP + 0.72, w: cw - 0.6, h: 0.7, fontSize: 36, bold: true, color: C.accent1 });
+      this.text(
+        s,
+        "case label",
+        t(`и ${u.gallons_m} млн галлонов топлива в год экономит оптимизация маршрутов UPS, по оценке компании`, `and ${u.gallons_m} million gallons of fuel a year saved by UPS's route optimisation, by the company's estimate`),
+        { x: cx + 0.3, y: TOP + 1.47, w: cw - 0.6, h: 0.8, color: C.text1 },
+      );
+      this.text(s, "case lesson head", t("Урок", "The lesson"), { x: cx + 0.3, y: TOP + 2.4, w: cw - 0.6, h: 0.36, fontSize: 15, bold: true });
+      this.text(
+        s,
+        "case lesson",
+        t(
+          `От идеи до полного внедрения — больше ${u.years} лет. Эффект дали данные о реальных днях и доверие водителей. Поэтому здесь сначала проверка плана и ретроспектива, а не замена системы.`,
+          `More than ${u.years} years from idea to full deployment. The effect came from data on real days and drivers' trust. So this project starts with checking plans and a retrospective, not with replacing a system.`,
+        ),
+        { x: cx + 0.3, y: TOP + 2.78, w: cw - 0.6, h: 1.45, color: C.text1 },
+      );
+    }
+
     // 4 ---------------------------------------------------------------- architecture
     {
       const s = this.slide({
@@ -690,6 +754,66 @@ class Deck {
           },
         ],
         { x: MX, y: 5.95, w: CW, h: 0.62, color: C.text1 },
+      );
+    }
+
+    // 6a ---------------------------------------------------------------- products
+    {
+      const s = this.slide({
+        section: SECTIONS.problem,
+        key: "06a products",
+        kicker: t("Путь к перевозчику", "Route to a carrier"),
+        title: t(
+          "Проверка встаёт поверх любой системы, поэтому начинать стоит с неё, а не с замены планировщика",
+          "The check sits on top of any system, so it comes first, not a replacement planner",
+        ),
+        source: t("docs/investor.md, раздел «С чего начинать» · docs/benchmarks/realtime-dispatch.md", "docs/investor.md, section on where to start (in Russian) · docs/benchmarks/realtime-dispatch.md"),
+        notes: t(
+          "Чтобы продать перевозчику новый планировщик, придётся менять его систему. Проверку можно поставить поверх любой: план выгружается в JSON, а vrp-verify отвечает кодом 0, 2 или 3 и списком причин. Отсюда три продукта от простого к сложному. Аудит плана: какая доля маршрутов не имеет законного расписания, по каким причинам и на сколько минут. Библиотека для разработчиков TMS: проверка и вставка заказа как компонент чужой системы. Планировщик целиком — когда доверие уже заработано.",
+          "Selling a carrier a new planner means changing its system. A check can sit on top of any system: the plan is exported as JSON, and vrp-verify answers with code 0, 2 or 3 and a list of reasons. Hence three products, from simple to complex. A plan audit: which share of routes has no legal schedule, why, and by how many minutes. A library for TMS developers: checking and order insertion as a component of someone else's system. The full planner, once trust is earned.",
+        ),
+      });
+      const items = [
+        [
+          t("Аудит плана", "Plan audit"),
+          t(
+            "Для перевозчика или его заказчика: доля маршрутов без законного расписания, причины и минуты по каждому рейсу.",
+            "For a carrier or its customer: the share of routes with no legal schedule, the reasons and the minutes for each trip.",
+          ),
+        ],
+        [
+          t("Библиотека для TMS", "A library for TMS"),
+          t(
+            "Проверка и вставка заказа как компонент чужой системы; вставка отвечает быстрее 0,3 мс в 95% случаев.",
+            "Checking and order insertion as a component of another system; an insertion answers in under 0.3 ms in 95% of cases.",
+          ),
+        ],
+        [
+          t("Весь планировщик", "The full planner"),
+          t(
+            "Когда доверие заработано: утренний план, заявки по ходу дня, маршрутные листы и цены заказов.",
+            "Once trust is earned: the morning plan, orders during the day, route sheets and order prices.",
+          ),
+        ],
+      ];
+      const pw = (CW - 2 * 0.3) / 3;
+      items.forEach(([head, body], i) => {
+        const x = MX + i * (pw + 0.3);
+        this.card(s, `product ${i + 1}`, { x, y: TOP, w: pw, h: 2.25 });
+        this.badge(s, `product ${i + 1} number`, String(i + 1), x + 0.28, TOP + 0.28);
+        this.text(s, `product ${i + 1} head`, head, { x: x + 0.9, y: TOP + 0.28, w: pw - 1.15, h: 0.46, fontSize: 18, bold: true, valign: "middle" });
+        this.text(s, `product ${i + 1} body`, body, { x: x + 0.28, y: TOP + 0.98, w: pw - 0.56, h: 1.15, color: C.text1 });
+      });
+      this.text(
+        s,
+        "how",
+        [
+          { text: t("Системе перевозчика менять ничего не нужно: ", "Nothing in the carrier's system has to change: "), options: { bold: true } },
+          { text: t("план выгружается в JSON, а\u00a0", "the plan is exported as JSON, and ") },
+          { text: "mobiroute vrp-verify", options: { fontFace: "Courier New", bold: true } },
+          { text: t(" отвечает кодом 0, 2 или 3 и списком причин с минутами.", " answers with code 0, 2 or 3 and a list of reasons with minutes.") },
+        ],
+        { x: MX, y: 4.85, w: CW, h: 0.8, fontSize: 16, color: C.text1 },
       );
     }
 
@@ -1326,6 +1450,55 @@ class Deck {
       ];
       const tw = (CW - 2 * 0.3) / 3;
       tiles.forEach((tile, i) => this.stat(s, `tile ${i + 1}`, { x: MX + (i % 3) * (tw + 0.3), y: TOP + Math.floor(i / 3) * 2.2, w: tw, h: 2.0, size: 36, ...tile }));
+    }
+
+    // 14a ---------------------------------------------------------------- practices
+    {
+      const s = this.slide({
+        section: SECTIONS.quality,
+        key: "14a practices",
+        kicker: t("Мировые практики", "World practice"),
+        title: t("Проект следует тому, как маршрутизацию проверяют в исследованиях и внедряют в отрасли", "The project follows how routing is tested in research and rolled out in industry"),
+        source: t(
+          "DIMACS VRP Challenge 2021–2022 · PyVRP (2024) · Ropke, Pisinger (2006) · McConnell и др. (2011) · INFORMS: UPS ORION",
+          "DIMACS VRP Challenge 2021–2022 · PyVRP (2024) · Ropke, Pisinger (2006) · McConnell et al. (2011) · INFORMS: UPS ORION",
+        ),
+        notes: t(
+          "Пять практик, по которым мир судит о маршрутизации, и как каждая сделана здесь. Решатели сравнивают на открытых эталонах по разрыву к лучшему известному решению; так устроен и конкурс DIMACS 2021–2022. Основа — сильная метаэвристика: на конкурсе почти все лидеры были построены на HGS, PyVRP занял первое место в треке VRPTW; здесь ALNS, и задачи, где PyVRP впереди, опубликованы. Точный метод служит мерилом на малых задачах. Результат сложного алгоритма проверяют отдельным простым кодом по сертификату — это идея сертифицирующих алгоритмов. И внедряют по шагам с измерением, как UPS внедряла ORION.",
+          "Five practices by which the world judges routing, and how each is done here. Solvers are compared on public instances by the gap to the best known solution; the DIMACS challenge of 2021–2022 works the same way. The base is a strong metaheuristic: at the challenge most leaders were built on HGS, and PyVRP won the VRPTW track; here it is ALNS, and the instances where PyVRP is ahead are published. An exact method is the yardstick on small instances. A complex algorithm's result is checked by separate simple code through a certificate, the idea of certifying algorithms. And deployment goes step by step with measurement, as UPS rolled out ORION.",
+        ),
+      });
+      const head = (value) => ({ text: value, options: { bold: true, fontSize: 12, color: C.text2, lang: this.L, border: [null, null, { type: "solid", pt: 1, color: HEX.line }, null], margin: [2, 8, 6, 0] } });
+      const cell = (value, extra = {}) => ({ text: value, options: { fontSize: 14, color: C.text1, lang: this.L, border: [null, null, { type: "solid", pt: 0.75, color: HEX.line }, null], margin: [6, 8, 6, 0], valign: "middle", ...extra } });
+      const rows = [
+        [head(t("Практика", "Practice")), head(t("Где принята", "Where it is standard")), head(t("Как здесь", "How it is done here"))],
+        [
+          cell(t("Открытые эталоны и разрыв к лучшему известному", "Public instances and the gap to the best known"), { bold: true }),
+          cell(t("Solomon, Cordeau, CVRPLIB; конкурс DIMACS 2021–2022", "Solomon, Cordeau, CVRPLIB; the DIMACS challenge 2021–2022")),
+          cell(t(`${F.instances} эталонов, разрыв по каждому на сайте`, `${F.instances} instances, the gap for each on the site`)),
+        ],
+        [
+          cell(t("Сильная метаэвристика", "A strong metaheuristic"), { bold: true }),
+          cell(t("HGS (PyVRP — 1-е место в VRPTW на DIMACS), ALNS", "HGS (PyVRP won the DIMACS VRPTW track), ALNS")),
+          cell(t("ALNS на ядре Rust; задачи, где PyVRP впереди, опубликованы", "ALNS on a Rust kernel; the instances where PyVRP leads are published")),
+        ],
+        [
+          cell(t("Точный метод как мерило", "An exact method as the yardstick"), { bold: true }),
+          cell(t("CP-SAT и MIP на малых задачах", "CP-SAT and MIP on small instances")),
+          cell(t(`ALNS совпал с доказанным оптимумом на ${F.exact_match.alns_matches} задачах из ${F.exact_match.instances}`, `ALNS matched the proven optimum on ${F.exact_match.alns_matches} of ${F.exact_match.instances} instances`)),
+        ],
+        [
+          cell(t("Независимая проверка результата", "An independent check of the result"), { bold: true }),
+          cell(t("Сертифицирующие алгоритмы", "Certifying algorithms")),
+          cell(t("Верификатор не делит код с поиском; отказ — отрицательный цикл с минутами", "The verifier shares no code with the search; a refusal is a negative cycle with minutes")),
+        ],
+        [
+          cell(t("Внедрение по шагам с измерением", "Step-by-step rollout with measurement"), { bold: true }),
+          cell(t("UPS ORION: поэтапно, больше 10 лет", "UPS ORION: in stages, over more than 10 years")),
+          cell(t("Ретроспектива, теневой режим, чередование смен с правилом отката", "A retrospective, a shadow mode, alternating shifts with a rollback rule")),
+        ],
+      ];
+      s.addTable(rows, { objectName: `${s.key}: table`, x: MX, y: TOP, w: CW, colW: [3.35, 3.9, 4.883] });
     }
 
     // 15 ---------------------------------------------------------------- limits
