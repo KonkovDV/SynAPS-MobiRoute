@@ -211,6 +211,11 @@
   away uncommitted edits.
 
 ### Changed
+- README: «Ограничения» and «Limitations» are now «Область применения» and
+  «Scope», with the roadmap in `docs/comparison.md` linked. The slides, the
+  site and both READMEs lead with what the engine does and name the rest as
+  scope or roadmap; on the site the list under the reproducibility section is
+  «Как читать цифры» / «How to read the figures».
 - `docs/kamaz.md` after an open-source review: the rouble effect is called
   the model's value of early order information, with units for any fleet and
   no comparison to NefAZ's fleet (its 150 units include cranes and forklifts);
