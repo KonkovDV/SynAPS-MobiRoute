@@ -26,6 +26,8 @@ Thumbs.db
 *.swp
 target/
 native-dist/
+# --out-dir of the commands in the README
+/out-*/
 *.pyd
 *.so
 *.dll

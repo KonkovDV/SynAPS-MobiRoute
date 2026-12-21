@@ -110,10 +110,10 @@
 
 1. [Сайт](https://konkovdv.github.io/SynAPS-MobiRoute/) — смена цехов, перерыв
    по приказу № 160, маршрут, который можно сломать и увидеть сертификат.
-2. `mobiroute vrp-dispatch --day plant --seed 11 --orders 140` — левая
-   колонка таблицы: заявки по ходу смены, вставка без переоптимизации.
-3. `mobiroute vrp-solve --generate plant --seed 11 --orders 140` — правая
-   колонка: все заявки известны с утра, ALNS на 5000 итерациях.
+2. `mobiroute vrp-dispatch --day plant --seed 11 --orders 140 --out-dir out-plant` —
+   левая колонка таблицы: заявки по ходу смены, вставка без переоптимизации.
+3. `mobiroute vrp-solve --generate plant --seed 11 --orders 140 --out-dir out-plant` —
+   правая колонка: все заявки известны с утра, ALNS на 5000 итерациях.
 4. [Постановка](mathematical-formulation.ru.md) — если нужна математика, а не
    пересказ.
 5. [Область применения](limitations.ru.md) — что модель покрывает сегодня и что

@@ -92,7 +92,7 @@ def _add_vrp_source(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--orders", type=int, default=None, help="size of a generated day")
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="mobiroute", description="Accessible DARP planning kernel")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -324,9 +324,11 @@ def main(argv: list[str] | None = None) -> int:
         "a new plan only when the break still fits; OR-Tools refuses the day",
     )
     rt.add_argument("--out-dir", type=Path, required=True)
+    return p
 
-    args = p.parse_args(argv)
 
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
         return _dispatch(args)
     except (ValueError, OSError) as exc:

@@ -10,8 +10,10 @@ checked here too, on the import graph.
 from __future__ import annotations
 
 import ast
+import html
 import os
 import re
+import shlex
 import subprocess
 import sys
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
@@ -56,8 +58,8 @@ def test_published_texts_make_no_overclaims(path: Path) -> None:
 
 
 def test_the_instance_count_on_the_site_is_the_number_of_vendored_files() -> None:
-    html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    stated = {int(n) for n in re.findall(r"(\d+) (?:открытых эталонов|public instances)", html)}
+    site = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    stated = {int(n) for n in re.findall(r"(\d+) (?:открытых эталонов|public instances)", site)}
     folders = ("cordeau", "solomon", "lilim", "sartori-buriol/n100")
     files = [
         path
@@ -66,6 +68,42 @@ def test_the_instance_count_on_the_site_is_the_number_of_vendored_files() -> Non
         if path.name != "SHA256SUMS.txt"
     ]
     assert stated == {len(files)}
+
+
+def _published_commands() -> list[tuple[str, str]]:
+    """Complete ``mobiroute`` commands: shell blocks, the site, the reading guide."""
+    found: list[tuple[str, str]] = []
+    for path in _published():
+        text = path.read_text(encoding="utf-8")
+        lines = [
+            line
+            for block in re.findall(r"```(?:bash|text|console)?\n(.*?)```", text, re.S)
+            for line in block.replace("\\\n", " ").splitlines()
+        ]
+        if path.suffix == ".html":
+            lines += re.findall(r"<code>(mobiroute [^<]+)</code>", text)
+        if path.name == "reading.md":
+            lines += re.findall(r"`(mobiroute [^`]+ --[^`]+)`", text)
+        for line in lines:
+            command = re.match(r"\s*(?:\$ )?mobiroute (.+)", line)
+            if command:
+                found.append((str(path.relative_to(ROOT)), command.group(1)))
+    return found
+
+
+def test_every_published_command_is_one_the_program_accepts() -> None:
+    """A reader pastes the command as it is; a missing argument is found here."""
+    from mobiroute.cli import build_parser
+
+    commands = _published_commands()
+    assert len(commands) > 40
+    refused = []
+    for where, command in commands:
+        try:
+            build_parser().parse_args(shlex.split(html.unescape(command), comments=True))
+        except SystemExit:
+            refused.append((where, command))
+    assert not refused
 
 
 def _module_file(name: str) -> Path | None:
