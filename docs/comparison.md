@@ -59,8 +59,8 @@ Cordeau, грузовые дни со смешанным парком), по 10 
 | Одинаково | 6 |
 | OR-Tools лучше | 0 |
 
-На грузовых днях со смешанным парком: 104 411 → 87 115 (−16,6%) при 11 → 10
-машинах и 181 480 → 155 318 (−14,4%) при 19 → 16 машинах. Шесть ничьих — задачи,
+На грузовых днях со смешанным парком: 106 864 → 90 950 (−14,9%) при 11 → 10
+машинах и 182 353 → 156 723 (−14,1%) при 18 → 17 машинах. Шесть ничьих — задачи,
 где оба решателя приходят к оптимуму или лучшему известному решению (C101,
 C201, LC101, a2-16, a4-24, b4-32). Полная таблица лежит в
 [benchmarks/ortools-vs-alns.md](benchmarks/ortools-vs-alns.md), а повторяет её
@@ -180,7 +180,7 @@ Capabilities were checked against each project's documentation on
 time, one thread, one verifier. Against OR-Tools Routing on 18 instances
 (10 s): ALNS is better on 12, equal on 6 and worse on none (served orders,
 then vehicles, then cost); on the mixed-fleet freight days it costs
-14.4-16.6% less with one to three vehicles fewer. The baseline reads its
+14.1-14.9% less with one vehicle fewer. The baseline reads its
 matrices in C++; with Python callbacks it lost wall clock to the
 interpreter and the tally read 15 : 3 : 0. Against PyVRP 0.14, VROOM 1.15
 and jsprit 2.0: on Solomon (vehicles first) this engine is at the best-known

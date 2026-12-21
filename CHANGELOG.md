@@ -3,6 +3,51 @@
 ## Unreleased
 
 ### Added
+- The search is held to the best of all plans. `tests/vrp_oracle.py` lists
+  every plan of a day of two to four orders and up to four vehicles: every
+  order of stops, every return to the depot, every split, every refusal, with
+  not a line of the search in it. `tests/test_vrp_optimum.py` compares ALNS
+  with it on days of nine kinds (plain, breaks, second trips, rush hours, a
+  shift paid with its waiting, orders at a price, two prices of a vehicle, a
+  matrix without the triangle inequality), 30 of each in the fast suite and
+  1,000 in the slow one. No plan is ever cheaper than the optimum, and the
+  best of three runs misses it on 6 days of 9,000; they are listed by seed
+  with the reason. The first run, one seed and 400 iterations, misses it on 10
+  where the engine missed 27 before. The exact model finds the optimum of every
+  day it takes and proves that the rest cannot be served.
+- A new trip is a place like any other. The repair puts orders between stops a
+  route already has, so it could lengthen a trip but not start one: a van with
+  room for five pallets left the second order of four at the depot, and store
+  days hired trucks while the own vans made one trip of three. Every vehicle
+  with trips to spare is now offered an empty one before each repair
+  (`vrp/trips.py`), an order left out is tried with a reload at every place of
+  every route, and a reload whose two trips fit into one goes. On 24 store days
+  with two seeds and 1,000 iterations each the plans cost 9.6% less (95%
+  interval 8.1 to 11.2), 2.5% less with breaks and 3.6% less in traffic.
+- Vehicle types and refusals are chosen in one problem. A route is priced on
+  every type without the optional orders that do not pay there, and the
+  transportation problem over those prices picks both (Lemma 7 in the
+  formulation). One after the other they went wrong: the cheap van went to the
+  route it saved most on, that route was then refused, and with it the one the
+  van would have paid for. The types are also chosen between the removal and
+  the repair on half of the steps, and a random part of the orders left out is
+  offered the room before the orders just removed.
+- A merge may take a vehicle that is in use. Its route moves to another type,
+  whose route may move on, along the cheapest chain to a spare vehicle; the
+  merge pays for the chain. A large vehicle used to stay with the small route
+  that got it first, and two routes that needed it together were never tried.
+- The exact mode takes its start from the best of four searches instead of one.
+  On 14-order days one search of 2,000 iterations ends at the best known plan in
+  78% of runs and was once 30% dearer; the best of four in 88%, never more than
+  2% dearer, for a second of extra time. The warm-start study now measures its
+  gaps against twelve longer runs as well.
+- When waiting is paid (`time_cost = "duty"`), every order of a new best plan is
+  tried at every place of its route at the full price of the shift
+  (`vrp/reorder.py`); the repair prices legs, not waiting.
+- The router clients ask again. OSRM and Valhalla answers 429, 502, 503 and 504
+  are retried twice, after 0.5 and 2 s; any other refusal carries the reason the
+  router gave (`GEO_OSRM_TooBig:Too many table coordinates`), and a page that is
+  not JSON leaves its status (`GEO_OSRM_HTTP_502`) instead of a traceback.
 - Slides in Russian and English, 23 each, as PDF and PowerPoint with speaker
   notes: why now, how the check works, the comparison with OR-Tools, PyVRP,
   VROOM and Yandex Routing, the effect in kilometres and roubles, world
@@ -58,9 +103,9 @@
   vehicles of three types) with moves announced 15, 30, 60 or 120 minutes
   before the load is ready, or all known in the morning, and the smallest
   fleet whose shift plan serves as many moves as the baseline. A move known an
-  hour ahead cuts the distance by 12–20% and the empty distance by 29–33%; the
-  shift plan, by 23–27% and 46–55%, with six vehicles instead of nine.
-  Re-optimising without new information moves the distance by −4% to +3%.
+  hour ahead cuts the distance by 17–18% and the empty distance by 30–32%; the
+  shift plan, by 23–31% and 46–52%, with six vehicles instead of nine.
+  Re-optimising without new information moves the distance by −6% to +3%.
   Table: `docs/benchmarks/plan-ahead.md`.
 - `benchmark/effect.py` scales those shifts to a plant fleet in rubles from
   public unit costs (fuel, driver hours, vehicle prices of December 2026);
@@ -78,8 +123,11 @@
   the benchmark protocol, CONTRIBUTING and SECURITY. Headings keep the
   English anchors, so a link works in both languages; `docs/README.md` lists
   the documents by reader.
-- Tests that every relative link and anchor in the Markdown files resolves
-  and that each version number has one value wherever it is written.
+- Tests that every relative link and anchor in the Markdown files resolves,
+  that each version number has one value wherever it is written, and that the
+  program accepts every command the READMEs, the docs and the site print. Six
+  of them, on the site and in `docs/reading.md`, left out `--out-dir` and
+  stopped with a usage message.
 - Site: a 404 page, a sitemap and hreflang links; the canonical address and
   the description follow the chosen language.
 - `mobiroute vrp-verify --instance day.json --plan plan.json` checks a plan
@@ -112,6 +160,42 @@
   market figures carry a source and a date, estimates are marked as such.
 
 ### Fixed
+- Taking orders out of a route could leave one that breaks the rules, and ALNS
+  went on from it: the only place for the driver's break was at the stop taken
+  out, or the direct leg of a road matrix takes longer than the way through that
+  stop (a crossing, a one-way street). The remainder is now checked exactly in
+  those cases (Lemma 6), and a route that fails is taken apart whole.
+- The exact model asked for the direct leg between a pickup and its delivery
+  even with other stops between them. On a road matrix where the way through
+  one of them is quicker, it called a legal day infeasible or a dearer plan
+  optimal. It now asks for the quickest way (`exact.quickest_gaps`).
+- In traffic the search tested the shift cap at the earliest and the latest
+  departure only and turned down routes that keep it when the driver leaves
+  between two rush hours. `traffic.first_within` finds the first departure
+  within the cap, in Python and in the kernel (Lemma 3a).
+- `min_max_lateness` and `min_total_lateness` left out the driver's break and the
+  time of day, so the minutes late they quoted for such a route were too few.
+  Both now take the best place of the break, and the earliest departure that
+  keeps the shift cap in traffic; `LatePlan` says where the break goes.
+- A pair of points without a distance in an OSRM or Valhalla answer became a
+  leg of zero kilometres. It is an error now, as a missing duration was; a
+  server too old to send distances at all is named (`GEO_OSRM_ANSWER:distances`).
+- Live dispatcher. A vehicle still loading at the depot counted as under way to
+  its first stop, so an order nearer than that stop could not go first, and the
+  goods it was loading could not go with another vehicle that was still there.
+  Nothing of its plan is settled now until it drives off, and re-optimisation
+  may send it back to the idle ones, with its fee saved. On 400 random days the
+  dispatcher accepts 2,881 orders by insertion instead of 2,846, and 2,888 with
+  ALNS passes instead of 2,848; the 355 days with equal acceptance cost 3.7% and 4.1% less.
+- Fleet reduction counted an optional order left out as one that still has to
+  fit, so a day with such an order kept a vehicle it did not need. It now waits
+  for the orders that must be served, and keeps a plan with fewer vehicles only
+  if it is cheaper as the day prices a vehicle.
+- On a plan of a few orders every step took out at least four, that is nearly
+  all of it, and rebuilt the same plan; the number now starts at one there.
+- The code of a dispatch policy that has no break rule was misspelt:
+  `REALTIME_ORTOLS_HAS_NO_BREAK_RULE` is now
+  `REALTIME_ORTOOLS_HAS_NO_BREAK_RULE`.
 - `mobiroute serve` closes a connection with a lingering close: after the
   answer it reads and drops what the client still sends, for up to 2 s and
   1 MiB. A client still sending a refused body (`411` for a chunked body,
@@ -284,14 +368,25 @@
   merged legs count as one step, and the outlined sum bar is the shortfall;
   the map labels only the stops whose windows or ride limit are in the cycle.
   The Russian page has a Russian timeline of time windows. New social card.
-- Rust kernel 0.7.0: `VrpKernel` takes the cost of leaving each order out.
-  The bridges check 0.7 (`KERNEL_ABI`, `NATIVE_ABI`), so an older build is
-  ignored rather than misread.
-- Recomputed: the dispatch table and the site data. On the seed-5 plant day,
-  insertion with ALNS passes now accepts 120 orders, as insertion alone does,
-  instead of 118, and its day costs 0.2% less than insertion's; on seed 9
-  it accepts 160 of 200 instead of 159, at 0.7% less. The other rows keep
-  their values and only the timings move. The fast suite is 814.
+- Rust kernel 0.8.0: `VrpKernel` takes the cost of leaving each order out, and
+  the cheapest assignment of vehicles to routes (`min_cost_assignment`) moved
+  into the kernel. The bridges check 0.8 (`KERNEL_ABI`, `NATIVE_ABI`), so an
+  older build is ignored rather than misread. A freight day of 120 orders and
+  eight vehicle types runs 8.5 times faster than the Python reference instead
+  of 5.4, with rush hours 12 times instead of 6.5.
+- Recomputed with the new search: every table made of synthetic days, the live
+  dispatcher, the comparison with OR-Tools at equal time, the warm start, the
+  set-partitioning study, the profile and the speed table, with the site, the
+  figures and the slides. The 130 public instances keep their plans. Where an
+  order may be refused, ALNS now finds the proven optimum on all 90 small days
+  instead of 87. Against OR-Tools it is still better on 12 instances of 18 and
+  worse on none, and the freight days are 14–15% cheaper (14–17% before). Those
+  runs end by the clock, and this machine is slower than the one of the old
+  table: OR-Tools itself comes out 0.5–2.4% dearer on the synthetic days. At
+  equal time on one machine, over five seeds, the new search is 2.5% cheaper
+  than the old one on the 60-order day, 0.6% dearer on the 120-order day, and
+  serves 131 orders of the plant day in five runs of five instead of three.
+  95% of the dispatcher's answers now take up to 0.4 ms; it was 0.3.
 
 ## 0.7.1 — 2026-11-15
 

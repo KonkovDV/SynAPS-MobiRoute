@@ -146,7 +146,7 @@ freight model is described in detail in [docs/cargo-vrp.md](docs/cargo-vrp.md)
 | Set partitioning over the route pool (CP-SAT, SCIP, HiGHS, CBC) | recombining routes found so far | over the pool only |
 | The dual of its LP relaxation (GLOP) | prices of orders, rents of vehicle types | for the LP |
 | CP-SAT, one circuit per vehicle | small instances with any constraint of the model | yes |
-| CP-SAT warm-started from the ALNS plan plus a cold run, both deterministic (a pattern from the SynAPS core) | `vrp-solve --solver exact`: a plan never worse than the heuristic one, the same on any machine; `--solver auto` takes this mode up to 16 orders with at least 10 s of budget on a day without rests, reloads or traffic, ALNS otherwise, and prints why | when time allows |
+| CP-SAT warm-started from the best of four ALNS plans plus a cold run, both deterministic (a pattern from the SynAPS core) | `vrp-solve --solver exact`: a plan never worse than the heuristic one, the same on any machine; `--solver auto` takes this mode up to 16 orders with at least 10 s of budget on a day without rests, reloads or traffic, ALNS otherwise, and prints why | when time allows |
 | Compact MIP of Furtado, Munari and Morabito (2017) on SCIP, HiGHS, CBC | lower bounds, comparing solvers | yes |
 | OR-Tools Routing (PARALLEL_CHEAPEST_INSERTION + GUIDED_LOCAL_SEARCH) | a baseline for comparison | no |
 | Insertion into the part of a plan not yet driven, with the driver's break under Order No. 160 | orders arriving during the day | no |
@@ -161,15 +161,15 @@ with an error code instead of returning a plan that silently breaks the rule.
 | --- | --- | --- |
 | Cordeau a2-16, exact models | CP-SAT proves the published optimum 294.25 in under a second, SCIP in about 26 s, HiGHS in 40 s. CBC is still 20% off after 60 s. The LP relaxation of the compact model gives only 85.27: the big-M is weak. ALNS reaches the same optimum in about 3 s | [solver-lab-a2-16](docs/benchmarks/solver-lab-a2-16.md) |
 | 130 public instances | every plan passed the verifier. Solomon: the best-known vehicle count on all 56 instances, median distance gap 0.50%, worst 7.0%. Cordeau: the published optimum on 19 of 48, mean gap 0.50% | [vrp-public-benchmarks](docs/benchmarks/vrp-public-benchmarks.md) |
-| ALNS against proven optima | 40 random instances of the full model (2–3 vehicle types, capacity vector, skills, ride limits, shifts) with optima proven by CP-SAT: ALNS finds the optimum on all 40. Where leaving an order out pays, it finds the optimum on 87 of 90 | [exact-vs-alns](docs/benchmarks/exact-vs-alns.md) |
-| ALNS at 14 orders | 20 instances where some orders have to be refused: ALNS reaches the best plan on 17 of 20, worst gap 0.9% (16 of 20 and 16% before the exact re-sequencing of short routes). CP-SAT started from the ALNS plan is never worse than it, and together with a cold run it finds the best plan on all 20; every run repeats bit for bit | [warm-start](docs/benchmarks/warm-start.md) |
-| OR-Tools at equal time | 18 instances, 10 s each, both plans checked by the same verifier: ALNS is better on 12, equal on 6, worse on none. Mixed-fleet freight days come out 14–17% cheaper with one to three vehicles fewer | [ortools-vs-alns](docs/benchmarks/ortools-vs-alns.md) |
+| ALNS against proven optima | 40 random instances of the full model (2–3 vehicle types, capacity vector, skills, ride limits, shifts) with optima proven by CP-SAT: ALNS finds the optimum on all 40. Where leaving an order out pays, it finds the optimum on all 90 | [exact-vs-alns](docs/benchmarks/exact-vs-alns.md) |
+| ALNS at 14 orders | 20 instances where some orders have to be refused: ALNS reaches the best known plan on 17 of 20, worst gap 2.2%; twelve longer runs with other seeds help to set that bar. CP-SAT started from the ALNS plan is never worse than it, and a cold CP-SAT run is worse on 12 of 20; every run repeats bit for bit | [warm-start](docs/benchmarks/warm-start.md) |
+| OR-Tools at equal time | 18 instances, 10 s each, both plans checked by the same verifier: ALNS is better on 12, equal on 6, worse on none. Mixed-fleet freight days come out 14–15% cheaper with one vehicle fewer | [ortools-vs-alns](docs/benchmarks/ortools-vs-alns.md) |
 | PyVRP, VROOM, jsprit | Solomon, vehicles first: the best-known vehicle count on 56 of 56 instances, against 50 for PyVRP, 32 for VROOM and 30 for jsprit. On 1000 customers ranked by distance alone PyVRP is ahead: +1.2% to the best known against +2.9% for this engine | [solvers](docs/benchmarks/solvers.md) |
-| Rust kernel | faster than the Python reference with bit-identical plans: 10× on VRPTW, 14× on PDPTW, 42× on DARP with ride limits. On a freight day with eight vehicle types it is 5.4×, with rush hours 6.5×, on a day with split breaks 5.5×: the operators still written in Python become the bottleneck there | [vrp-speed](docs/benchmarks/vrp-speed.md) |
+| Rust kernel | faster than the Python reference with bit-identical plans: 12× on VRPTW, 14× on PDPTW, 39× on DARP with ride limits. On a freight day with eight vehicle types it is 8.5×, with rush hours 12×, on a day with split breaks 8× | [vrp-speed](docs/benchmarks/vrp-speed.md) |
 | Profiling | on a 1000-customer instance, fixes guided by a `cProfile` table gave 2.9× more iterations a minute and cut the gap to the best known from 5.75% to 3.4% | [native-acceleration](docs/native-acceleration.md) |
-| Orders during the day | 95% of new orders are answered within 0.3 ms. Under the 4.5 h / 45 min rule the dispatcher places the breaks itself: 3 breaks on the plant day, 119 orders accepted against 120 without the rule, every route verified | [realtime-dispatch](docs/benchmarks/realtime-dispatch.md) |
-| Knowing moves earlier | a synthetic in-plant shift, 140 moves, three days. A move announced 60 minutes before the load is ready cuts the distance by 12–20% and the empty distance by 29–33%; a shift plan in the morning, by 23–27% and 46–55%, and six vehicles serve the same volume instead of nine. Re-optimising without new information gives −4% to +3%: the gain comes from knowing early | [plan-ahead](docs/benchmarks/plan-ahead.md) |
-| Operating rules | a plan made without the 4.5 h / 45 min rule leaves 4–6 routes a day with no room for a break. Two trips cover 60 of 60 stores, one trip only 52–55. A plan made on free-flow speeds runs late on 8–13 routes in rush hour | [rules](docs/benchmarks/rules.md) |
+| Orders during the day | 95% of new orders are answered within 0.4 ms. Under the 4.5 h / 45 min rule the dispatcher places the breaks itself: 3 breaks on the plant day, 119 orders accepted against 120 without the rule, every route verified | [realtime-dispatch](docs/benchmarks/realtime-dispatch.md) |
+| Knowing moves earlier | a synthetic in-plant shift, 140 moves, three days. A move announced 60 minutes before the load is ready cuts the distance by 17–18% and the empty distance by 30–32%; a shift plan in the morning, by 23–31% and 46–52%, and six vehicles serve the same volume instead of nine. Re-optimising without new information gives −6% to +3%: the gain comes from knowing early | [plan-ahead](docs/benchmarks/plan-ahead.md) |
+| Operating rules | a plan made without the 4.5 h / 45 min rule leaves 2–9 routes a day with no room for a break. Two trips cover 60 of 60 stores, one trip only 52–55. A plan made on free-flow speeds runs late on 9–13 routes in rush hour | [rules](docs/benchmarks/rules.md) |
 | Spread over seeds | 19 Solomon R2 and RC2 instances, 5 seeds each; the effect of local search is significant by the Wilcoxon test, p = 0.006 | [seed-study](docs/benchmarks/seed-study.md) |
 
 Measured on one machine: Linux x86_64, Python 3.13, one thread. Every table is
@@ -207,7 +207,7 @@ flowchart LR
 | The model: orders, vehicle types, rules | [vrp/model.py](src/mobiroute/vrp/model.py) |
 | Insertion with O(1) window, capacity and shift checks | [vrp/insertion.py](src/mobiroute/vrp/insertion.py), in Rust [vrp.rs](native/mobiroute_native/src/vrp.rs) |
 | ALNS and guided ejection | [vrp/alns.py](src/mobiroute/vrp/alns.py) |
-| Local search, route merges, vehicle types, exact re-sequencing of short routes | [vrp/local_search.py](src/mobiroute/vrp/local_search.py), [vrp/merge.py](src/mobiroute/vrp/merge.py), [vrp/fleet.py](src/mobiroute/vrp/fleet.py), [vrp/reseat.py](src/mobiroute/vrp/reseat.py) |
+| Local search, route merges, vehicle types, new trips, exact re-sequencing of short routes, waiting that is paid for | [vrp/local_search.py](src/mobiroute/vrp/local_search.py), [vrp/merge.py](src/mobiroute/vrp/merge.py), [vrp/fleet.py](src/mobiroute/vrp/fleet.py), [vrp/trips.py](src/mobiroute/vrp/trips.py), [vrp/reseat.py](src/mobiroute/vrp/reseat.py), [vrp/reorder.py](src/mobiroute/vrp/reorder.py) |
 | Set partitioning and dual prices | [vrp/setpart.py](src/mobiroute/vrp/setpart.py), [vrp/prices.py](src/mobiroute/vrp/prices.py) |
 | Exact CP-SAT and MIP models | [vrp/exact.py](src/mobiroute/vrp/exact.py), [benchmarks/cordeau_exact.py](src/mobiroute/benchmarks/cordeau_exact.py) |
 | OR-Tools Routing on the same model | [vrp/ortools_baseline.py](src/mobiroute/vrp/ortools_baseline.py) |
@@ -333,24 +333,23 @@ whole day. Each vehicle leaves as late as it can while still returning at the
 earliest possible time, instead of waiting an hour at the first customer's
 gate.
 
-![Route sheets of the synthetic Naberezhnye Chelny day: 7 vehicles, 333.9 km, 27,544 ₽; for each vehicle, loading at the depot, drops, waiting and the break on a 07:00 to 17:00 axis](docs/img/chelny-sheets.en.svg)
+![Route sheets of the synthetic Naberezhnye Chelny day: 7 vehicles, 319.2 km, 26,501 ₽; for each vehicle, loading at the depot, pickups, drops and waiting on an 08:00 to 16:00 axis](docs/img/chelny-sheets.en.svg)
 
 ```text
-## van #1 · own · 2 trips
-Start 10:14, departure 10:34, return 13:34; 36.3 km, 10.8 of them empty; 73 min driving, 0 min waiting; cost 1,999 ₽
-Driving-time rules met: longest drive between breaks 1:13 / 4:30; driving in the shift 1:13 / 9:00; shift 3:20 / 10:00.
-Loading order at the depot, reverse of the drops: trip 1: Z011, Z020, Z014; trip 2: Z027, Z002.
+## van #3 · own · 2 trips
+Start 09:24, departure 09:44, return 14:23; 13.4 km, 5.3 of them empty; 27 min driving, 160 min waiting; cost 1,140 ₽
+Driving-time rules met: longest drive between breaks 0:27 / 4:30; driving in the shift 0:27 / 9:00; shift 4:59 / 10:00.
+Loading order at the depot, reverse of the drops: trip 1: Z011, Z014; trip 2: Z035, Z007.
 
 | Trip | What               | Order | Where               | Window      | Arrive | Start |   End |     kg |
 | ---: | ------------------ | ----- | ------------------- | ----------- | -----: | ----: | ----: | -----: |
-|    1 | loading, departure |       | Склад (условн.)     |             |  10:14 | 10:14 | 10:34 | 1427.4 |
-|    1 | delivery           | Z014  | Клиент 14 (условн.) | 08:00-11:00 |  10:37 | 10:37 | 10:55 |  645.8 |
-|    1 | delivery           | Z020  | Клиент 20 (условн.) | 11:00-14:00 |  11:00 | 11:00 | 11:14 |  371.1 |
-|    1 | delivery           | Z011  | Клиент 11 (условн.) | 08:00-18:00 |  11:16 | 11:16 | 11:30 |      0 |
-|    2 | reload             |       | Склад (условн.)     | 07:00-20:00 |  11:36 | 11:36 | 12:01 | 1329.1 |
-|    2 | delivery           | Z002  | Клиент 2 (условн.)  | 11:00-14:00 |  12:27 | 12:27 | 12:49 |  241.1 |
-|    2 | delivery           | Z027  | Клиент 27 (условн.) | 08:00-18:00 |  13:04 | 13:04 | 13:18 |      0 |
-|    2 | return             |       | Склад (условн.)     |             |  13:34 | 13:34 | 13:34 |      0 |
+|    1 | loading, departure |       | Склад (условн.)     |             |  09:24 | 09:24 | 09:44 | 1152.7 |
+|    1 | delivery           | Z014  | Клиент 14 (условн.) | 08:00-11:00 |  09:47 | 09:47 | 10:05 |  371.1 |
+|    1 | delivery           | Z011  | Клиент 11 (условн.) | 08:00-18:00 |  10:08 | 10:08 | 10:22 |      0 |
+|    2 | reload             |       | Склад (условн.)     | 07:00-20:00 |  10:27 | 10:27 | 10:52 | 1490.4 |
+|    2 | delivery           | Z007  | Клиент 7 (условн.)  | 08:00-11:00 |  11:00 | 11:00 | 11:18 |    643 |
+|    2 | delivery           | Z035  | Клиент 35 (условн.) | 14:00-18:00 |  11:20 | 14:00 | 14:18 |      0 |
+|    2 | return             |       | Склад (условн.)     |             |  14:23 | 14:23 | 14:23 |      0 |
 ```
 
 The example is a synthetic day in Naberezhnye Chelny: a depot, three
@@ -397,9 +396,9 @@ the same Chelny day:
 
 ```text
 Vehicles: 7 (1 hired); orders served 45, unserved 0.
-Distance 333.9 km, of it empty 62.3 km; mileage utilisation 81.4%.
-Load utilisation (dynamic, over loaded kilometres): kg 63.2%, m3 40.5%, pallets 71.4%.
-On duty 38.2 h, driving 12.0 h, waiting 6.1 h.
+Distance 319.2 km, of it empty 69.1 km; mileage utilisation 78.3%.
+Load utilisation (dynamic, over loaded kilometres): kg 61.2%, m3 37.8%, pallets 68.7%.
+On duty 37.8 h, driving 11.4 h, waiting 6.3 h.
 ```
 
 The dispatcher's shift report counts empty running too. Between workshops,
@@ -421,8 +420,8 @@ The rent of a vehicle type shows which own vehicles are in short supply. It
 is an upper bound on how fast one more vehicle of the type lowers the value of
 the relaxation, and it equals that rate when the optimal dual is unique. The exact
 saving comes from solving the day again: on the Chelny day the rents of own
-vans and trucks are 2,104 and 5,378, and one more van saves 641, one more
-truck 2,160. Details are in the
+vans and trucks are 1,460 and 5,407, and one more van saves 140, one more
+truck 5,175. Details are in the
 [formulation](docs/mathematical-formulation.md#prices-the-dual-of-the-pools-lp).
 
 ## Tests and code quality
@@ -433,7 +432,7 @@ truck 2,160. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 1092 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1160 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one

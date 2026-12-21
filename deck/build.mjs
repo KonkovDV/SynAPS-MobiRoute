@@ -393,8 +393,8 @@ class Deck {
           "Public instances and synthetic days; a command in benchmark/ reproduces every figure",
         ),
         notes: t(
-          `Суть в трёх фразах. План уходит водителю без проверки, и ошибка всплывает уже в рейсе. Движок строит план по всем правилам сразу, а независимый верификатор пересчитывает каждый рейс и называет, каких минут не хватает. Следующий шаг — пилот на истории перевозчика. За этим четыре числа. ${F.instances} открытых эталонов, и каждый план прошёл проверку. 40 из 40: на случайных задачах полной модели ALNS находит оптимум, который доказал CP-SAT. Меньше 0,3 мс: столько занимает ответ на новую заявку в 95% случаев. ${Math.round(-F.ladder_pct.m60)}%: столько пробега экономит заявка, поданная за час до готовности груза, на синтетической смене цехового транспорта.`,
-          `The story in three sentences. Plans reach drivers unchecked, and errors surface on the road. The engine plans with every rule at once, and an independent verifier re-checks each trip and names the minutes missing. The next step is a pilot on a carrier's history. Four figures stand behind this. ${F.instances} public instances, and every plan passed the check. 40 of 40: on random instances of the full model ALNS finds the optimum CP-SAT proved. Under 0.3 ms: the time to answer a new order in 95% of cases. ${Math.round(-F.ladder_pct.m60)}%: the distance saved when an order comes an hour before the cargo is ready, on a synthetic plant-transport shift.`,
+          `Суть в трёх фразах. План уходит водителю без проверки, и ошибка всплывает уже в рейсе. Движок строит план по всем правилам сразу, а независимый верификатор пересчитывает каждый рейс и называет, каких минут не хватает. Следующий шаг — пилот на истории перевозчика. За этим четыре числа. ${F.instances} открытых эталонов, и каждый план прошёл проверку. 40 из 40: на случайных задачах полной модели ALNS находит оптимум, который доказал CP-SAT. Меньше ${n(F.dispatch_p95_ms)} мс: столько занимает ответ на новую заявку в 95% случаев. ${Math.round(-F.ladder_pct.m60)}%: столько пробега экономит заявка, поданная за час до готовности груза, на синтетической смене цехового транспорта.`,
+          `The story in three sentences. Plans reach drivers unchecked, and errors surface on the road. The engine plans with every rule at once, and an independent verifier re-checks each trip and names the minutes missing. The next step is a pilot on a carrier's history. Four figures stand behind this. ${F.instances} public instances, and every plan passed the check. 40 of 40: on random instances of the full model ALNS finds the optimum CP-SAT proved. Under ${n(F.dispatch_p95_ms)} ms: the time to answer a new order in 95% of cases. ${Math.round(-F.ladder_pct.m60)}%: the distance saved when an order comes an hour before the cargo is ready, on a synthetic plant-transport shift.`,
         ),
       });
       const tiles = [
@@ -461,8 +461,8 @@ class Deck {
           "Synthetic days, ALNS, every plan checked by the verifier: docs/benchmarks/rules.md",
         ),
         notes: t(
-          "Перевозчику нужен план, который водитель проедет. Справа — что ломается, когда правило выпадает из модели. Без нормы 4,5 часа за рулём и 45 минут отдыха в дне из 120 заказов остаётся 4–6 маршрутов, где перерыву нет места. План на скоростях свободной дороги опаздывает в часы пик на 8–13 маршрутах. Один рейс на машину успевает к 52–55 магазинам из 60, два рейса закрывают все 60. Движок держит все восемь правил слева в одной модели.",
-          "A carrier needs a plan the driver can drive. On the right is what breaks when a rule drops out of the model. Without the 4.5-hour driving and 45-minute rest rule, a 120-order day keeps 4–6 routes with no room for a break. A plan at free-flow speeds runs late in rush hours on 8–13 routes. One trip per vehicle reaches 52–55 of 60 stores; two trips cover all 60. The engine holds all eight rules on the left in one model.",
+          "Перевозчику нужен план, который водитель проедет. Справа — что ломается, когда правило выпадает из модели. Без нормы 4,5 часа за рулём и 45 минут отдыха в дне из 120 заказов остаётся 2–9 маршрутов, где перерыву нет места. План на скоростях свободной дороги опаздывает в часы пик на 9–13 маршрутах. Один рейс на машину успевает к 52–55 магазинам из 60, два рейса закрывают все 60. Движок держит все восемь правил слева в одной модели.",
+          "A carrier needs a plan the driver can drive. On the right is what breaks when a rule drops out of the model. Without the 4.5-hour driving and 45-minute rest rule, a 120-order day keeps 2–9 routes with no room for a break. A plan at free-flow speeds runs late in rush hours on 9–13 routes. One trip per vehicle reaches 52–55 of 60 stores; two trips cover all 60. The engine holds all eight rules on the left in one model.",
         ),
       });
       this.text(s, "rules head", t("Одна модель учитывает", "One model covers"), { x: MX, y: TOP, w: 6.7, h: 0.35, fontSize: 16, bold: true });
@@ -782,7 +782,7 @@ class Deck {
         [
           cell(t("Заявка пришла сейчас", "An order arrives now"), { bold: true }),
           cell(t("Вставка в непроехавшую часть маршрута", "Insertion into the undriven part of a route")),
-          cell(t("Ответ быстрее 0,3 мс в 95% случаев; окна принятых заявок соблюдаются", "An answer under 0.3 ms in 95% of cases; accepted windows hold")),
+          cell(t(`Ответ быстрее ${n(F.dispatch_p95_ms)} мс в 95% случаев; окна принятых заявок соблюдаются`, `An answer under ${n(F.dispatch_p95_ms)} ms in 95% of cases; accepted windows hold`)),
         ],
         [
           cell(t("Раз в полчаса есть время переложить хвосты", "Half an hour to rework the tails"), { bold: true }),
@@ -1021,8 +1021,8 @@ class Deck {
           "docs/benchmarks/ortools-vs-alns.md, solvers.md · one thread, one verifier scores both plans",
         ),
         notes: t(
-          `Сравнение при равном времени и на одном верификаторе. Против OR-Tools в открытой конфигурации PCI + GLS: ${o.instances} задач по ${o.seconds} секунд, лучше на ${o.better}, одинаково на ${o.equal}, хуже ни на одной; грузовые дни со смешанным парком на ${this.range(o.cargo_cheaper_pct)}% дешевле и на ${this.range(o.cargo_fewer_vehicles)} машины меньше. На Solomon, где сначала считается число машин, движок держит число машин лучшего известного решения на всех ${f.engine} задачах, PyVRP — на ${f.pyvrp}. PyVRP силён в чистом расстоянии на задачах в 1000 клиентов, а по числу машин и правилам для водителей впереди движок.`,
-          `A comparison at equal time on one verifier. Against OR-Tools in the open PCI + GLS configuration: ${o.instances} instances at ${o.seconds} seconds each, better on ${o.better}, equal on ${o.equal}, worse on none; freight days with a mixed fleet are ${this.range(o.cargo_cheaper_pct)}% cheaper with ${this.range(o.cargo_fewer_vehicles)} fewer vehicles. On Solomon, where the fleet size counts first, the engine holds the best known fleet size on all ${f.engine} instances, PyVRP on ${f.pyvrp}. PyVRP is strong on pure distance at 1,000 customers, while the engine leads on fleet size and drivers' rules.`,
+          `Сравнение при равном времени и на одном верификаторе. Против OR-Tools в открытой конфигурации PCI + GLS: ${o.instances} задач по ${o.seconds} секунд, лучше на ${o.better}, одинаково на ${o.equal}, хуже ни на одной; грузовые дни со смешанным парком на ${this.range(o.cargo_cheaper_pct)}% дешевле и обходятся на ${o.cargo_fewer_vehicles} ${plural(o.cargo_fewer_vehicles, "машину", "машины", "машин")} меньше. На Solomon, где сначала считается число машин, движок держит число машин лучшего известного решения на всех ${f.engine} задачах, PyVRP — на ${f.pyvrp}. PyVRP силён в чистом расстоянии на задачах в 1000 клиентов, а по числу машин и правилам для водителей впереди движок.`,
+          `A comparison at equal time on one verifier. Against OR-Tools in the open PCI + GLS configuration: ${o.instances} instances at ${o.seconds} seconds each, better on ${o.better}, equal on ${o.equal}, worse on none; freight days with a mixed fleet are ${this.range(o.cargo_cheaper_pct)}% cheaper with ${o.cargo_fewer_vehicles} fewer vehicle${o.cargo_fewer_vehicles === 1 ? "" : "s"}. On Solomon, where the fleet size counts first, the engine holds the best known fleet size on all ${f.engine} instances, PyVRP on ${f.pyvrp}. PyVRP is strong on pure distance at 1,000 customers, while the engine leads on fleet size and drivers' rules.`,
         ),
       });
       const lw = 6.75;
@@ -1081,8 +1081,8 @@ class Deck {
         s,
         "cargo label",
         t(
-          `дешевле грузовые дни со смешанным парком, и машин нужно на ${this.range(o.cargo_fewer_vehicles)} меньше`,
-          `cheaper on freight days with a mixed fleet, with ${this.range(o.cargo_fewer_vehicles)} fewer vehicles`,
+          `дешевле грузовые дни со смешанным парком, и машин нужно на ${o.cargo_fewer_vehicles} меньше`,
+          `cheaper on freight days with a mixed fleet, with ${o.cargo_fewer_vehicles} fewer vehicle${o.cargo_fewer_vehicles === 1 ? "" : "s"}`,
         ),
         { x: rx, y: 4.9, w: rw, h: 0.55, color: C.text1 },
       );
@@ -1161,22 +1161,24 @@ class Deck {
     // 12 ---------------------------------------------------------------- speed
     {
       const sp = F.speedup;
+      const least = Math.floor(Math.min(...Object.values(sp)));
+      const most = Math.round(Math.max(...Object.values(sp)));
       const fz = F.fuzz;
       const s = this.slide({
         section: SECTIONS.evidence,
         key: "12 speed",
         kicker: t("Скорость", "Speed"),
         title: t(
-          `Ядро на Rust ускоряет поиск в ${Math.floor(sp.eight_types)}–${Math.round(sp.darp)} раза и даёт те же планы бит в бит`,
-          `The Rust kernel speeds the search up ${Math.floor(sp.eight_types)}–${Math.round(sp.darp)} times and returns the same plans bit for bit`,
+          `Ядро на Rust ускоряет поиск в ${least}–${most} ${plural(most, "раз", "раза", "раз")} и даёт те же планы бит в бит`,
+          `The Rust kernel speeds the search up ${least}–${most} times and returns the same plans bit for bit`,
         ),
         source: t(
           "docs/benchmarks/vrp-speed.md, realtime-dispatch.md · Linux x86_64, Python 3.13, один поток",
           "docs/benchmarks/vrp-speed.md, realtime-dispatch.md · Linux x86_64, Python 3.13, one thread",
         ),
         notes: t(
-          `Горячая часть поиска — вставка заказов и проверка расписания — переписана на Rust. Алгоритм тот же: тесты требуют одинаковых планов вплоть до всей траектории ALNS. Больше всего выигрывает перевозка людей с лимитами поездки, в ${n(sp.darp)} раза; на дне с разделённым перерывом время уходит на операторы на Python, и это следующий резерв скорости. Дифференциальный прогон сверил ${fz.insertions_k} тысяч вставок, ${fz.plans_k} тысяч планов и ${fz.instances} случайных задач — расхождений нет.`,
-          `The hot part of the search, order insertion and the schedule check, is rewritten in Rust. The algorithm is the same: tests require identical plans down to the whole ALNS trajectory. Passenger trips with ride-time limits gain the most, ${n(sp.darp)} times; on the split-break day the time goes into operators written in Python, the next reserve of speed. A differential run compared ${fz.insertions_k} thousand insertions, ${fz.plans_k} thousand plans and ${fz.instances} random instances, with no differences.`,
+          `Горячая часть поиска — вставка заказов и проверка расписания — переписана на Rust. Алгоритм тот же: тесты требуют одинаковых планов вплоть до всей траектории ALNS. Больше всего выигрывает перевозка людей с лимитами поездки, в ${n(sp.darp)} раза; на грузовых днях заметная часть времени уходит на цену маршрута для каждого типа машины, она считается на Python, и это следующий резерв скорости. Дифференциальный прогон сверил ${fz.insertions_k} тысяч вставок, ${fz.plans_k} тысяч планов и ${fz.instances} случайных задач — расхождений нет.`,
+          `The hot part of the search, order insertion and the schedule check, is rewritten in Rust. The algorithm is the same: tests require identical plans down to the whole ALNS trajectory. Passenger trips with ride-time limits gain the most, ${n(sp.darp)} times; on freight days a good part of the time goes into pricing a route on every vehicle type, which is Python and the next reserve of speed. A differential run compared ${fz.insertions_k} thousand insertions, ${fz.plans_k} thousand plans and ${fz.instances} random instances, with no differences.`,
         ),
       });
       const cw = 7.6;
@@ -1185,10 +1187,10 @@ class Deck {
       const rows = [
         [t("Перевозка людей (DARP)", "Passenger trips (DARP)"), sp.darp],
         [t("Забор и доставка (PDPTW)", "Pickup and delivery (PDPTW)"), sp.pdptw],
-        [t("Окна (VRPTW)", "Time windows (VRPTW)"), sp.vrptw],
         [t("Грузовой день с пробками", "Freight day with rush hours"), sp.traffic],
-        [t("Разделённый перерыв", "Split break"), sp.split_break],
+        [t("Окна (VRPTW)", "Time windows (VRPTW)"), sp.vrptw],
         [t("Восемь типов машин", "Eight vehicle types"), sp.eight_types],
+        [t("Разделённый перерыв", "Split break"), sp.split_break],
       ];
       this.chart(
         s,
@@ -1258,8 +1260,8 @@ class Deck {
           "A synthetic plant shift: 140 moves, 9 vehicles, 3 days · docs/benchmarks/plan-ahead.md",
         ),
         notes: t(
-          `Одни и те же 140 перевозок, окна и машины; меняется только момент, когда диспетчер узнаёт о заявке. Переоптимизация без новых сведений почти не двигает пробег: в среднем ${n(lp.reopt)}%. Заявка за 60 минут до готовности груза сокращает пробег на ${this.range(F.ladder_m60_range_pct)}%, порожний — на ${this.range(F.ladder_m60_empty_pct)}%, а с планом смены утром тот же объём везут шесть машин вместо девяти. За 120 минут решения фиксируются слишком рано, и выполненных заявок становится меньше; рабочая точка — 30–60 минут или план смены.`,
-          `The same 140 moves, windows and vehicles; only the moment the dispatcher learns about a move changes. Re-optimisation without new information barely moves the distance: ${n(lp.reopt)}% on average. A move announced 60 minutes before the cargo is ready cuts distance by ${this.range(F.ladder_m60_range_pct)}% and empty running by ${this.range(F.ladder_m60_empty_pct)}%, and a shift plan known in the morning serves the same volume with six vehicles instead of nine. At 120 minutes decisions are fixed too early and fewer orders are served; the working point is 30–60 minutes or a shift plan.`,
+          `Одни и те же 140 перевозок, окна и машины; меняется только момент, когда диспетчер узнаёт о заявке. Переоптимизация без новых сведений почти не двигает пробег: в среднем ${n(lp.reopt)}%. Заявка за 60 минут до готовности груза сокращает пробег на ${this.range(F.ladder_m60_range_pct)}%, порожний — на ${this.range(F.ladder_m60_empty_pct)}%, а с планом смены утром тот же объём везут шесть машин вместо девяти. За 120 минут пробег падает ещё сильнее, но неровно: на ${this.range(F.ladder_m120_range_pct)}% в зависимости от дня; рабочая точка — 60 минут или план смены.`,
+          `The same 140 moves, windows and vehicles; only the moment the dispatcher learns about a move changes. Re-optimisation without new information barely moves the distance: ${n(lp.reopt)}% on average. A move announced 60 minutes before the cargo is ready cuts distance by ${this.range(F.ladder_m60_range_pct)}% and empty running by ${this.range(F.ladder_m60_empty_pct)}%, and a shift plan known in the morning serves the same volume with six vehicles instead of nine. At 120 minutes the distance falls further but less evenly, by ${this.range(F.ladder_m120_range_pct)}% depending on the day; the working point is 60 minutes or a shift plan.`,
         ),
       });
       const cw = 7.75;
@@ -1325,8 +1327,8 @@ class Deck {
         s,
         "caveat",
         t(
-          `* За 120 минут решения фиксируются слишком рано: выполненных заявок на ${this.range(F.late_fewer_orders)} меньше. Рабочая точка — 30–60 минут или план смены.`,
-          `* At 120 minutes decisions are fixed too early: ${this.range(F.late_fewer_orders)} fewer orders are served. The working point is a shift plan or orders 30–60 minutes ahead.`,
+          `* Выигрыш неровный: ${this.range(F.ladder_m120_range_pct)}% в зависимости от дня. Рабочая точка — 60 минут или план смены.`,
+          `* The gain is uneven: ${this.range(F.ladder_m120_range_pct)}% depending on the day. The working point is a shift plan or orders 60 minutes ahead.`,
         ),
         { x: rx, y: 5.8, w: rw, h: 0.8, fontSize: 12, color: C.text2 },
       );
@@ -1432,8 +1434,8 @@ class Deck {
       });
       const iw = 8.0;
       const box = this.image(s, "route sheets", path.join(ASSETS, `sheets.${this.lang}.png`), { x: MX, y: TOP, w: iw }, t(
-        `Маршрутные листы синтетического дня в Набережных Челнах: ${c.vehicles} машин, ${n(c.distance_km, 1)} км, ${n(c.plan_rub)} ₽; у каждой машины на шкале с 7 до 17 часов погрузка, выгрузки, ожидание и перерыв`,
-        `Route sheets of the synthetic Naberezhnye Chelny day: ${c.vehicles} vehicles, ${n(c.distance_km, 1)} km, ${n(c.plan_rub)} ₽; for each vehicle, loading, drops, waiting and the break on a 07:00 to 17:00 axis`,
+        `Маршрутные листы синтетического дня в Набережных Челнах: ${c.vehicles} машин, ${n(c.distance_km, 1)} км, ${n(c.plan_rub)} ₽; у каждой машины на шкале с 8 до 16 часов загрузка на складе, погрузки, выгрузки и ожидание`,
+        `Route sheets of the synthetic Naberezhnye Chelny day: ${c.vehicles} vehicles, ${n(c.distance_km, 1)} km, ${n(c.plan_rub)} ₽; for each vehicle, loading at the depot, pickups, drops and waiting on an 08:00 to 16:00 axis`,
       ));
       this.text(
         s,

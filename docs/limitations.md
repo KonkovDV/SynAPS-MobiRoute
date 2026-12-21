@@ -19,7 +19,8 @@ system, the operator's router) and how to read its numbers. A short reading for 
   (usually a car), and a truck is only slowed down by a factor. With a
   Valhalla server (`--valhalla URL`) a profile gets truck-aware matrices
   (weight, axle load, height, hazmat). Matrices are fetched once per
-  profile; there is no cache and no retry.
+  profile and not cached. A router that answers 429, 502, 503 or 504 is asked
+  twice more; any other refusal stops the run with the router's own reason.
 * Access zones close stops to vehicle types by gross weight, axle load,
   height or type for the whole day; a ban by time of day (trucks barred
   from a centre at rush hour) needs time windows per vehicle type, which
@@ -61,17 +62,18 @@ system, the operator's router) and how to read its numbers. A short reading for 
   cap but is not charged. `time_cost = "duty"` charges the whole shift
   instead (the shortest feasible duration, waiting included) in the
   objective, the choice of vehicle types, set partitioning and route
-  sheets. The regret repair, in Python and in Rust, still ranks insertions
-  by the fast operating-time delta, so a plan's waiting is cut by
-  acceptance and the other operators rather than at insertion.
+  sheets. The regret repair, in Python and in Rust, ranks insertions by the
+  fast operating-time delta. Waiting is cut afterwards: each order of a new
+  best plan is tried at every place of its route at the full price of the
+  shift. A move to another route that only waiting would justify is left to
+  acceptance.
 * Multi-trip days need reload stops created up front
   (`model.add_reload_stops`); a stop is a copy of the depot, and reloading
   takes a fixed time whatever the load.
 * Time-dependent travel: one speed profile per road profile (every arc slows
-  down by the same factor); the search tests the shift cap soundly but not
-  completely (it may reject a feasible route), and time costs are charged on
-  free-flow minutes. It runs in the Rust kernel too, with the same plans. It
-  is not combined with ride limits or rest rules.
+  down by the same factor); time costs are charged on free-flow minutes. It
+  runs in the Rust kernel too, with the same plans. It is not combined with
+  ride limits or rest rules.
 * The loading order on a sheet is the reverse of the drops per trip; it does
   not check stowage, axle loads or load securing.
 * Route sheets: the schedule is the shortest one that returns earliest (no
@@ -113,17 +115,19 @@ system, the operator's router) and how to read its numbers. A short reading for 
 * ALNS can stall where serving one more order needs two moves at once (a new
   pair in, a stop already on the route moved). Since 0.7 an exact
   re-sequencing step covers that case for left-out orders on short routes (up
-  to 9 stops after the insertion, at most 20,000 search nodes per route): on
-  20 instances of 14 orders with refusals ALNS reaches the best plan on 17
-  instead of 16, worst gap 0.9% instead of 16%
-  ([benchmarks/warm-start.md](benchmarks/warm-start.md)). Longer routes rely
-  on the search alone. For instances this small, `vrp-solve --solver exact`
-  closes the remaining gap; on large days no solver proves optimality, and the
-  gap stays open.
+  to 9 stops after the insertion, at most 20,000 search nodes per route). On
+  20 instances of 14 orders with refusals one run of ALNS reaches the best
+  known plan on 17 and is 2.2% off at worst; longer runs with other seeds find
+  the other three ([benchmarks/warm-start.md](benchmarks/warm-start.md)).
+  Longer routes rely on the search alone, and on large days no solver proves
+  optimality, so the gap stays open. Days of two to four orders under nine sets of rules are
+  small enough to list every plan: the best of three runs misses the optimum
+  on 6 of 9,000, and each of the six takes two moves neither of which pays
+  alone ([formulation](mathematical-formulation.md#what-the-search-is-held-to)).
 * Deterministic CP-SAT runs (the default of `--solver exact`) fix the batch
   size of the interleaved search and prove fewer optima in a given time than
   the same search with the batch size left to OR-Tools: in the warm-start study 1
-  cold and 2 warm runs of 20 end with a proof, against 5 of 20 in the 0.6.1
+  cold and 1 warm run of 20 end with a proof, against 5 of 20 in the 0.6.1
   run without a fixed batch size. That variant does not repeat itself (2 of 8
   identical runs differed), so reproducibility wins.
 * The OR-Tools baseline is the common configuration (PCI + GLS, integer time grid,
@@ -136,18 +140,21 @@ system, the operator's router) and how to read its numbers. A short reading for 
   objective reaches the other solvers as a fixed vehicle cost, which is not
   what they are built for; where distance alone ranks, PyVRP is ahead of
   this engine at 1000 customers (+1.2% against +2.9% to the best known).
-* Orders that may be refused are dropped by a rule on the plan as it stands:
-  single orders first, then whole routes of optional orders. A cluster inside
-  a longer route that is unprofitable only as a group is not found; against
-  CP-SAT the rule is optimal on 87 of 90 small instances, worst gap 13%.
+* Which optional orders to refuse is settled with the order of stops fixed:
+  every subset of up to four optional orders on a route is priced together
+  with the type of its vehicle, and on a route with more they go one at a time
+  while that pays. Five or more optional orders inside a longer route that are
+  unprofitable only as a group can therefore stay in the plan. On 90 small
+  instances where refusing pays, the plan is the optimum CP-SAT proves
+  ([benchmarks/exact-vs-alns.md](benchmarks/exact-vs-alns.md)).
 * Prices and rents (`vrp.prices`) are duals of a restricted master problem:
   exact for the routes the search visited, an estimate for the full problem.
   No pricing subproblem is solved, so a route outside the pool can change
   them, and the LP value over the pool is not a lower bound for the problem.
   A rent bounds from above how fast one more unit lowers the relaxation's
   value; it equals that rate when the optimal dual is unique. It is not a
-  forecast: on the Chelny day the rents of own vans and trucks are 2,104 and
-  5,378 while solving again with one more unit saves 641 and 2,160.
+  forecast: on the Chelny day the rents of own vans and trucks are 1,460 and
+  5,407 while solving again with one more unit saves 140 and 5,175.
   Degenerate LPs have many optimal duals; the one closest to the removal
   savings is a convention, stated in the formulation, not the only valid
   price list. On one random instance the reported rent is 58.79 while the
