@@ -211,7 +211,7 @@ def test_lanes_without_rules_say_so() -> None:
     # decides whether the driving already done still allows it.
     Dispatcher(rested)
     Dispatcher(rested, policy="insertion+alns")
-    with pytest.raises(ValueError, match="REALTIME_ORTOLS_HAS_NO_BREAK_RULE"):
+    with pytest.raises(ValueError, match="REALTIME_ORTOOLS_HAS_NO_BREAK_RULE"):
         Dispatcher(rested, policy="ortools-resolve")
     with pytest.raises(ValueError, match="REALTIME_MULTI_TRIP_UNSUPPORTED"):
         Dispatcher(_two_wave_day(2))

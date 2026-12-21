@@ -145,7 +145,7 @@ def test_ortools_has_no_break_rule() -> None:
     """ALNS re-optimisation is gated by Lemma 1c; OR-Tools has no break variable."""
     inst = _with_rule(plant_day(5, n_moves=20))
     Dispatcher(inst, policy="insertion+alns")
-    with pytest.raises(ValueError, match="REALTIME_ORTOLS_HAS_NO_BREAK_RULE"):
+    with pytest.raises(ValueError, match="REALTIME_ORTOOLS_HAS_NO_BREAK_RULE"):
         Dispatcher(inst, policy="ortools-resolve")
 
 
@@ -191,4 +191,4 @@ def test_cli_dispatch_with_breaks(tmp_path: Path, capsys: pytest.CaptureFixture[
     code = main(["vrp-dispatch", "--day", "plant", "--orders", "8", "--rests",
                  "--policy", "ortools-resolve", "--out-dir", str(out)])  # fmt: skip
     assert code == 2
-    assert "REALTIME_ORTOLS_HAS_NO_BREAK_RULE" in capsys.readouterr().err
+    assert "REALTIME_ORTOOLS_HAS_NO_BREAK_RULE" in capsys.readouterr().err

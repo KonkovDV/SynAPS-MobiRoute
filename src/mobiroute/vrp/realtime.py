@@ -8,12 +8,15 @@ reason. One decision costs a constant-time insertion test per vehicle, so it
 takes about a millisecond on a fleet of tens of vehicles.
 
 A vehicle still at its depot gets the depot's service (loading) before its
-first leg, as in the static model. The load a vehicle carries where it is
-counts every order on board: pairs picked up and not yet delivered, depot
-deliveries loaded before it left and collections made (they ride to the end
-depot). The goods of a depot delivery wait at the depot, and live dispatch
-has no reload stops, so such an order only goes to a vehicle that has not
-driven off yet: an idle one, or one whose depot service is not over.
+first leg, as in the static model. Until that service is over it has not
+driven off, so nothing of its plan is frozen: a new order may become its
+first stop, and re-optimisation may even send it back to the idle ones. The
+load a vehicle carries where it is counts every order on board: pairs picked
+up and not yet delivered, depot deliveries loaded before it left and
+collections made (they ride to the end depot). The goods of a depot delivery
+wait at the depot, and live dispatch has no reload stops, so such an order
+only goes to a vehicle that has not driven off yet: an idle one, or one whose
+depot service is not over.
 
 Re-optimisation policy
 ----------------------
@@ -24,13 +27,15 @@ ordinary static instance and improved by ALNS:
   depot is a copy of its current position and whose shift starts when it is
   free again; the collections it has made stay on board, so their room is
   taken off its capacity;
-* orders on board (depot deliveries included) become deliveries loaded at
-  that start, locked to their vehicle by a private skill only it provides;
+* orders on board (the depot deliveries of a vehicle that has driven off
+  included) become deliveries loaded at that start, locked to their vehicle
+  by a private skill only it provides. The goods of a vehicle still at the
+  depot may go with any other that is still there;
 * orders assigned but not picked up become free pickup-and-delivery pairs;
 * idle vehicles at the depot keep their type and fixed cost, to which the
-  instance's price per vehicle is added (a vehicle in service is used
-  whatever is left of its route, so it pays neither); a unit whose shift is
-  over is left out.
+  instance's price per vehicle is added. So does a vehicle still loading: it
+  can yet be spared. One that has driven off is used whatever is left of its
+  route, so it pays neither. A unit whose shift is over is left out.
 
 The current plan seeds the search. The snapshot prices only what is left of
 each route, and an emptied route at nothing although the vehicle still has
@@ -87,8 +92,8 @@ from mobiroute.vrp.verify import verify
 
 Policy = Literal["insertion", "insertion+alns", "ortools-resolve"]
 
-#: Skill of the idle vehicles of a snapshot. The goods of a new depot delivery
-#: wait at the depot, so only a vehicle still there may take one.
+#: Skill of the vehicles of a snapshot that have not left the depot. The goods
+#: of a new depot delivery wait there, so only such a vehicle may take one.
 AT_DEPOT = "lock-depot"
 
 
@@ -187,7 +192,7 @@ class Dispatcher:
         if inst.has_rest_rules and policy == "ortools-resolve":
             # OR-Tools Routing has no driving-time break. Applying its routes
             # would drop the breaks already planned.
-            raise ValueError("REALTIME_ORTOLS_HAS_NO_BREAK_RULE")
+            raise ValueError("REALTIME_ORTOOLS_HAS_NO_BREAK_RULE")
         self.inst = inst
         self.c = Compiled(inst)
         self.policy = policy
@@ -206,38 +211,43 @@ class Dispatcher:
 
     # -- state of one vehicle at time tau ------------------------------------
     def _frozen(self, u: _Unit, tau: float) -> int:
+        """How many stops are settled at ``tau``: those driven and the one under way.
+
+        A vehicle still at its depot has settled none.
+        """
+        if self._at_depot(u, tau):
+            return 0
         f = sum(1 for st in u.starts if st <= tau)
-        if u.plan and f < len(u.plan):
-            if f == 0:
-                f = 1  # the vehicle left the depot when it got its first order
-            elif u.starts[f - 1] + self.c.s[u.plan[f - 1]] <= tau:
-                f += 1  # already driving to the next stop
-        return min(f, len(u.plan))
+        if f < len(u.plan) and (f == 0 or u.starts[f - 1] + self.c.s[u.plan[f - 1]] <= tau):
+            f += 1  # already driving to the next stop
+        return f
 
     def _day_start(self, t: int, tau: float) -> float:
         """When an idle vehicle of type ``t`` can begin its depot service at ``tau``."""
         return max(tau, self.c.t_min[t])
+
+    def _begun(self, u: _Unit, tau: float) -> float:
+        """When the vehicle's day began, or could begin if it is idle at ``tau``."""
+        return self._day_start(u.t, tau) if u.left is None else u.left
 
     def _origin(self, u: _Unit, f: int, tau: float) -> tuple[int, float]:
         """The node the vehicle drives on from, and when its service there is over.
 
         A vehicle still at its depot gets the depot's service first, as in
         ``route_arcs`` and ``RouteState``: it starts when the shift and the
-        depot allow, and the first leg begins after it.
+        depot allow, and the first leg begins after it. A service under way
+        is not started again.
         """
         if f == 0:
             start = self.c.start[u.t]
-            return start, self._day_start(u.t, tau) + self.c.s[start]
+            return start, self._begun(u, tau) + self.c.s[start]
         last = u.plan[f - 1]
         return last, max(tau, u.starts[f - 1] + self.c.s[last])
 
     def _end_by(self, u: _Unit, tau: float) -> float | None:
         """Return deadline set by the shift cap, counted from the day's depot service."""
         cap = self.inst.vehicle_types[u.t].max_duration
-        if cap is None:
-            return None
-        begun = self._day_start(u.t, tau) if u.left is None else u.left
-        return begun + cap
+        return None if cap is None else self._begun(u, tau) + cap
 
     def _at_depot(self, u: _Unit, tau: float) -> bool:
         """Whether the vehicle has not driven off its depot by ``tau``."""
@@ -258,24 +268,6 @@ class Dispatcher:
                 base = [0.0] * c.dims if total is None else total
                 total = [have + q for have, q in zip(base, c.demand[r], strict=True)]
         return total
-
-    def _depot_goods_fit(self, u: _Unit, f: int, tau: float, r: int) -> bool:
-        """Whether depot delivery ``r`` can still be loaded on this vehicle.
-
-        Its goods wait at the depot. Live dispatch has no reload stops, so a
-        vehicle that has driven off cannot take them. One still at the depot
-        loads them there and carries them over the legs already fixed, which
-        must have room for them as well; the open part is left to
-        ``RouteState``, which counts them from the vehicle's position on.
-        """
-        if not self._at_depot(u, tau):
-            return False
-        c = self.c
-        if f == 0:
-            return True
-        loads = route_loads(c, u.plan)
-        q, cap = c.demand[r], c.cap[u.t]
-        return all(loads[k][d] + q[d] <= cap[d] + EPS for k in range(f) for d in range(c.dims))
 
     def _times(self, t: int, origin: int, ready: float, nodes: list[int]) -> list[float]:
         time_m = self.c.time[t]
@@ -494,6 +486,16 @@ class Dispatcher:
 
         return check
 
+    def _settle(self, u: _Unit, tau: float) -> None:
+        """Start the day of a vehicle that has work, end one spared before it left."""
+        if u.plan:
+            u.left = self._begun(u, tau)
+            u.used = True
+        else:
+            u.left = None
+            u.used = False
+            u.rests = []
+
     # -- one decision --------------------------------------------------------
     def _insert(self, r: int, tau: float) -> Decision:
         began = time.perf_counter()
@@ -501,9 +503,9 @@ class Dispatcher:
         context: dict[int, tuple[int, int, float, list[int], float | None]] = {}
         from_depot = self.c.pick[r] < 0
         for k, u in enumerate(self.units):
+            if from_depot and not self._at_depot(u, tau):
+                continue  # its goods wait at the depot, and there are no reload stops
             f, origin, ready = self._state(u, tau)
-            if from_depot and not self._depot_goods_fit(u, f, tau, r):
-                continue
             suffix = u.plan[f:]
             end_by = self._end_by(u, tau)
             # RouteState adds the service time of its first stop; ``ready`` is
@@ -557,9 +559,7 @@ class Dispatcher:
             ]
         else:
             u.starts = u.starts[:f] + self._times(u.t, origin, ready, new_suffix)
-        if u.left is None:
-            u.left = self._day_start(u.t, tau)
-        u.used = True
+        self._settle(u, tau)
         latency = (time.perf_counter() - began) * 1000
         first = req.nodes[0]
         return Decision(
@@ -684,10 +684,12 @@ class Dispatcher:
                     end_depot=vt.end_depot,
                     shift_start=state[k][2],
                     shift_end=vt.shift_end if end_by is None else min(vt.shift_end, end_by),
-                    fixed_cost=0.0,
+                    # Still loading, it is an expense the search may yet avoid;
+                    # once it has driven off, it is paid for.
+                    fixed_cost=0.0 if state[k][0] else vt.fixed_cost + inst.vehicle_penalty,
                     cost_per_distance=vt.cost_per_distance,
                     cost_per_time=vt.cost_per_time,
-                    skills=vt.skills | {f"lock{k}"},
+                    skills=vt.skills | {f"lock{k}"} | (set() if state[k][0] else {AT_DEPOT}),
                     profile=vt.profile,
                     hired=vt.hired,
                     breaks=rule,
@@ -708,7 +710,7 @@ class Dispatcher:
                     shift_start=max(tau, vt.shift_start),
                     shift_end=vt.shift_end,
                     # Opening a vehicle costs its fixed cost and the price per
-                    # vehicle used; one in service has paid both already.
+                    # vehicle used.
                     fixed_cost=vt.fixed_cost + inst.vehicle_penalty,
                     cost_per_distance=vt.cost_per_distance,
                     cost_per_time=vt.cost_per_time,
@@ -734,10 +736,12 @@ class Dispatcher:
                 remap[r] = len(requests)
                 if req.pickup is None or req.pickup in frozen_nodes:
                     # On board (or being picked up now): a delivery locked to this
-                    # vehicle. A depot delivery is loaded at the depot before its
-                    # vehicle leaves (none is added after that), so it rides too.
+                    # vehicle. A depot delivery rides along from the moment its
+                    # vehicle leaves (none is added after that); until then
+                    # another vehicle still at the depot may take it instead.
+                    lock = AT_DEPOT if self._at_depot(self.units[k], tau) else f"lock{k}"
                     requests.append(
-                        Request(req.id, None, req.delivery, req.demand, req.skills | {f"lock{k}"})
+                        Request(req.id, None, req.delivery, req.demand, req.skills | {lock})
                     )
                 else:
                     requests.append(
@@ -756,32 +760,14 @@ class Dispatcher:
         )
         return snap, Solution([r for r in routes if r.nodes], set()), owners
 
-    def _apply_snapshot(
-        self, tau: float, snap: Instance, plan: Solution, owners: list[tuple[int, int]]
-    ) -> None:
-        idle_pool: dict[int, list[int]] = {}
-        for k, u in enumerate(self.units):
-            if not u.used:
-                idle_pool.setdefault(u.t, []).append(k)
-        frozen = {k: self._frozen(u, tau) for k, u in enumerate(self.units)}
-        new_suffix: dict[int, list[int]] = {ref: [] for kind, ref in owners if kind == 0}
-        for route in plan.routes:
-            kind, ref = owners[route.vehicle_type]
-            if kind == 0:
-                new_suffix[ref] = list(route.nodes)
-            else:
-                k = idle_pool[ref].pop(0)
-                new_suffix[k] = list(route.nodes)
-        for k, suffix in new_suffix.items():
+    def _apply_snapshot(self, tau: float, plan: Solution, owners: list[tuple[int, int]]) -> None:
+        for k, suffix in self._suffixes(plan, owners).items():
             u = self.units[k]
-            f = frozen[k]
+            f = self._frozen(u, tau)
             origin, ready = self._origin(u, f, tau)
             u.plan = u.plan[:f] + suffix
             u.starts = u.starts[:f] + self._times(u.t, origin, ready, suffix)
-            if suffix:
-                u.used = True
-                if u.left is None:
-                    u.left = self._day_start(u.t, tau)
+            self._settle(u, tau)
 
     def _suffixes(self, plan: Solution, owners: list[tuple[int, int]]) -> dict[int, list[int]]:
         """Open stops per unit in a snapshot plan. Idle units are taken in order."""
@@ -859,10 +845,7 @@ class Dispatcher:
                     Rest(f + arc, start, minutes, driven, final)
                     for arc, start, minutes, driven, final in placed.rests
                 ]
-            if suffix:
-                u.used = True
-                if u.left is None:
-                    u.left = self._day_start(u.t, tau)
+            self._settle(u, tau)
         after = self._live_cost()
         if after is None or after > before - 1e-6:
             self._recall(saved)
@@ -921,7 +904,7 @@ class Dispatcher:
             and new_idx not in run.solution.unassigned
             and not (run.solution.unassigned - {new_idx})
         ):
-            self._apply_snapshot(tau, snap2, run.solution, owners)
+            self._apply_snapshot(tau, run.solution, owners)
             first = req.pickup if req.pickup is not None else req.delivery
             for k, u in enumerate(self.units):
                 if first in u.plan:

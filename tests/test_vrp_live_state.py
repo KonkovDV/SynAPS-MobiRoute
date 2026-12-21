@@ -106,12 +106,12 @@ def test_a_vehicle_still_loading_carries_new_goods_over_its_first_leg() -> None:
 
 def test_the_snapshot_keeps_goods_on_board_with_their_vehicle() -> None:
     # At 15 van 0 is picking up collection a (2 of its 3 units, 10 min of
-    # service from 10). Depot delivery b, loaded before the van left, is its
-    # next stop.
+    # service from 10; a closes at 15, so it comes first). Depot delivery b,
+    # loaded before the van left, is its next stop.
     pts = [(0.0, 0.0), (10.0, 0.0), (30.0, 0.0)]
     nodes = (
         Node(0, 0.0, 1000.0, 0.0, *pts[0]),
-        Node(1, 0.0, 1000.0, 10.0, *pts[1]),
+        Node(1, 0.0, 15.0, 10.0, *pts[1]),
         Node(2, 0.0, 1000.0, 1.0, *pts[2]),
     )
     reqs = (
@@ -132,6 +132,63 @@ def test_the_snapshot_keeps_goods_on_board_with_their_vehicle() -> None:
     # The depot delivery is on board, so it stays with its van.
     (on_board,) = (q for q in snap.requests if q.id == "b")
     assert on_board.pickup is None and "lock0" in on_board.skills
+
+
+# -- a vehicle that has not driven off yet ---------------------------------------
+
+
+def _loading_day(
+    points: list[tuple[float, float]], requests: tuple[Request, ...], van: VehicleType
+) -> Instance:
+    """Loading at the depot takes 30 minutes; every stop is open all day."""
+    nodes = (Node(0, 0.0, 1000.0, 30.0, *points[0]), *_open_nodes(points)[1:])
+    return _day("loading", points, nodes, requests, (van,))
+
+
+def test_the_first_stop_stays_open_while_the_vehicle_loads() -> None:
+    # b is called at 10 and lies on the way to a. The van drives off at 30,
+    # so b can still be its first stop: 40 km in all, not 60.
+    pts = [(0.0, 0.0), (20.0, 0.0), (10.0, 0.0)]
+    nodes = (
+        Node(0, 0.0, 1000.0, 30.0, *pts[0]),
+        Node(1, 0.0, 1000.0, 1.0, *pts[1]),
+        Node(2, 0.0, 45.0, 1.0, *pts[2]),
+    )
+    reqs = (
+        Request("a", None, 1, (1.0,), release=0.0),
+        Request("b", None, 2, (1.0,), release=10.0),
+    )
+    d = Dispatcher(_day("on-the-way", pts, nodes, reqs, (VehicleType("van", (5.0,), count=1),)))
+    report = d.run()
+    assert report.verified, report.violations
+    assert [x.accepted for x in report.decisions] == [True, True]
+    assert d.units[0].plan == [2, 1]
+    # Loading began at 0 for a and is not begun again for b.
+    assert d.units[0].left == 0.0
+    assert d.units[0].starts == [40.0, 51.0]
+
+
+def test_a_vehicle_spared_before_it_leaves_is_idle_again() -> None:
+    # Vans take 6. a (3) and c (2) share one, b (4) has another, and d (3)
+    # fits with neither, so insertion opens a third van. All of them are
+    # still loading: a with d and b with c need two vans only.
+    pts = [(0.0, 0.0), (10.0, 0.0), (-10.0, 0.0), (11.0, 0.0), (0.0, 10.0)]
+    sizes = (3.0, 4.0, 2.0, 3.0)
+    reqs = tuple(
+        Request(name, None, k + 1, (q,), release=float(k))
+        for k, (name, q) in enumerate(zip("abcd", sizes, strict=True))
+    )
+    van = VehicleType("van", (6.0,), count=3, fixed_cost=100.0)
+    d = Dispatcher(_loading_day(pts, reqs, van), policy="insertion+alns")
+    for r in range(4):
+        assert d._insert(r, float(r)).accepted
+    assert sum(1 for u in d.units if u.plan) == 3
+    d._reoptimize(4.0)
+    (idle,) = (u for u in d.units if not u.plan)
+    assert not idle.used and idle.left is None and idle.starts == [] and idle.rests == []
+    report = d._report([])
+    assert report.verified, report.violations
+    assert report.kpi["vehicles_used"] == 2
 
 
 # -- when a vehicle at the depot can leave ---------------------------------------
