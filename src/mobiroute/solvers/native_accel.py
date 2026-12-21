@@ -35,7 +35,7 @@ NATIVE_REQUIRED = (
 
 # The kernel's scheduling semantics (e.g. the appointment pickup floor) must
 # match the Python oracle and the verifier. A wheel from another minor line is refused.
-NATIVE_ABI = "0.7"
+NATIVE_ABI = "0.8"
 
 _native: Any | None = None
 _native_best_insert: Any | None = None

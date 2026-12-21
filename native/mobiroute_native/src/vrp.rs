@@ -697,9 +697,9 @@ impl VrpKernel {
         no_negative_cycle(&tails, &heads, &weights, &mut dist)
     }
 
-    /// Feasibility of a fixed sequence under time-dependent travel (Python
+    /// Exact feasibility of a fixed sequence under time-dependent travel (Python
     /// `traffic.route_ok`): windows by the earliest schedule, the shift cap by
-    /// leaving at the earliest or at the latest on-time departure.
+    /// a departure between the earliest one and the latest one still on time.
     fn traffic_route_ok(&self, sp: &Speed, t: usize, nodes: &[usize]) -> bool {
         let mut seq = Vec::with_capacity(nodes.len() + 2);
         seq.push(self.start[t]);
@@ -721,8 +721,60 @@ impl VrpKernel {
             return true;
         }
         let latest = self.backward(sp, t, &seq, &lim)[0];
-        let late_run = self.forward(sp, t, &seq, latest);
-        late_run[last] - latest <= cap + EPS
+        self.within_cap(sp, t, &seq, latest)
+    }
+
+    /// Whether some departure up to `hi` is back within the shift cap (Python
+    /// `traffic.first_within`): walk the linear pieces of the return time from
+    /// the left, jumping over departures that cannot keep the cap.
+    fn within_cap(&self, sp: &Speed, t: usize, seq: &[usize], hi: f64) -> bool {
+        let (starts, factors) = (&sp.starts, &sp.factors);
+        let n = starts.len();
+        let cap = self.max_dur[t];
+        // bisect_right(starts, x) - 1, at least 0.
+        let period = |x: f64| starts.partition_point(|&b| b <= x).saturating_sub(1);
+        let mut x = self.t_min[t];
+        for _ in 0..(2 * n + 1) * seq.len() + 8 {
+            let (mut at, mut slope, mut room) = (x, 1.0_f64, f64::INFINITY);
+            for k in 1..seq.len() {
+                let (a, b) = (seq[k - 1], seq[k]);
+                let leave = at + self.s[a];
+                let free_flow = self.tm(t, a, b);
+                let arr = sp.arrive(leave, free_flow);
+                if slope > 0.0 {
+                    if free_flow > 0.0 {
+                        let (u, v) = (period(leave), period(arr));
+                        if u + 1 < n {
+                            room = room.min((starts[u + 1] - leave) / slope);
+                        }
+                        slope = slope * factors[u] / factors[v];
+                        if v + 1 < n {
+                            room = room.min((starts[v + 1] - arr) / slope);
+                        }
+                    }
+                    if arr < self.e[b] {
+                        room = room.min((self.e[b] - arr) / slope);
+                        slope = 0.0;
+                    }
+                }
+                at = if arr > self.e[b] { arr } else { self.e[b] };
+            }
+            let over = at - x - cap;
+            if over <= EPS {
+                return true;
+            }
+            if slope < 1.0 {
+                let step = over / (1.0 - slope);
+                if step <= room {
+                    return x + step <= hi + EPS;
+                }
+            }
+            x += over.max(room);
+            if x > hi + EPS || x == f64::INFINITY {
+                return false;
+            }
+        }
+        false
     }
 
     /// Exact feasibility with the rest rule (Python `route_exact`).

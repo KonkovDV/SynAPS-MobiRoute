@@ -101,6 +101,28 @@ Ride limits couple two stops, so local slack does not decide them.
 Candidates that pass the fast tests are sorted by cost and the cheapest are
 timed exactly (section 4).
 
+### A route without some of its stops
+
+The tests above measure a new stop against the slack of a route that can be
+driven, so every removal has to leave such a route.
+
+**Lemma 6.** Let a route without a rest rule be feasible and let $`\sigma`$ be
+the route without some of its orders. If no leg $`(a, b)`$ of $`\sigma`$ takes
+longer than the way the route made from $`a`$ to $`b`$, service at the stops left
+out included, then $`\sigma`$ is feasible.
+
+*Proof.* Keep the start times of the stops that stay. Windows, ride limits and
+the shift cap read only these times. From the start of $`a`$ to the start of $`b`$ the
+route left at least $`s_a`$ plus the length of that way, so at least $`s_a + t_{ab}`$.
+Loads only fall. $`\square`$
+
+Under the triangle inequality the condition always holds. On a road matrix the
+direct leg can be the slower one (a level crossing, a one-way street), and with
+a rest rule the break may have had its only place at a stop that left; under
+traffic a minute of service covers less road than a minute of free flow, so the
+service is not counted. In those cases the rest of the route is timed exactly,
+and a route that fails is taken apart whole (`insertion.remainder_ok`).
+
 ## 3. Regret-k repair and ALNS
 
 Each step inserts the order with the largest regret
@@ -128,7 +150,11 @@ any type $`k`$ that keeps it feasible (capacity, skills, schedule on $`k`$'s
 profile, shift cap), at cost $`c_{\rho k}`$, with at most $`n_k`$ routes per type.
 That is a transportation problem, solved as a min-cost flow
 source → route → type → sink by successive shortest paths (Bellman-Ford on
-the residual graph). On the CP-SAT study this closed a 19.6% gap.
+the residual graph). On the CP-SAT study this closed a 19.6% gap. In half of
+the steps the types are also chosen before the repair: an order just removed
+may be what kept its route on the vehicle it had. With optional orders the
+refusals enter the same problem, see
+[below](#orders-that-may-be-refused).
 
 ### Merging two routes
 
@@ -141,6 +167,16 @@ merge is applied if $`c(A \oplus B, k) < c(A) + c(B)`$, best merge first, until
 none saves money, and the types are then re-picked. Both instances of the
 CP-SAT study that ALNS missed before were of this kind; with the operator ALNS
 reaches the proven optimum on both.
+
+Type $`k`$ needs a unit once $`A`$ and $`B`$ are gone. If all are out, one can be
+freed: its route moves to another type, whose route may move on in turn, until
+a type with a spare unit ends the chain. With
+$`w_{uv} = \min_{\rho \text{ on } u} \big(c_{\rho v} - c_{\rho u}\big)`$ over the routes
+other than $`A`$ and $`B`$, the price of a unit of $`k`$ is the shortest path from
+$`k`$ to such a type: the residual graph of the transportation problem with the
+routes contracted into arcs between types. The merge pays that price on top of
+$`c(A \oplus B, k)`$. Without it a large vehicle stays with whatever small route got
+it first, and the two routes that together need it are never tried on it.
 
 ### Local search with time-window segments
 
@@ -268,20 +304,69 @@ pool). Two caveats are part of the result, not footnotes:
   it is a rate for a fraction of a vehicle on the routes of $`P`$, while one
   whole vehicle and a new search can save less (integrality) or more (routes
   outside $`P`$). On the synthetic Chelny day the rents of own vans and trucks
-  are 2,104 and 5,378, and solving the day again with one more unit saves 641
-  and 2,160: the rent names the scarce types, the re-solve gives the amount.
+  are 1,460 and 5,407, and solving the day again with one more unit saves 140
+  and 5,175: the rent names the scarce types, the re-solve gives the amount.
 
 ### Orders that may be refused
 
 With a finite $`\pi_r`$ an order is worth serving only while it costs less than
-$`\pi_r`$. The repair inserts every order that fits, so a separate step
-follows it: orders are taken out one at a time, largest
-$`c_\rho - c_{\rho \setminus r} - \pi_r > 0`$ first, and when no single order
-gains, a route all of whose orders are optional is dropped whole if
-$`c_\rho > \sum_{r \in \rho} \pi_r`$ (a far cluster: no order alone pays for
-the trip back). Orders left out stay in the bank, so the next repair offers
-them again. Against the exact model on instances where refusing is cheap:
+$`\pi_r`$, and the repair inserts every order that fits. What an order costs
+depends on the vehicle, and which vehicle a route should get depends on the
+orders it keeps, so the two are chosen together. For a route $`\rho`$ with
+optional orders $`O(\rho)`$ let
+
+```math
+v_k(\rho) = \min_{\substack{S \subseteq O(\rho)\\ \rho \setminus S \text{ feasible on } k}}
+\Big( c_{\rho \setminus S,\, k} + \sum_{r \in S} \pi_r \Big),
+\qquad
+v_0(\rho) = \sum_{r \in \rho} \pi_r \ \text{ if every order of } \rho \text{ is optional.}
+```
+
+Column 0 is the vehicle that stays at the depot; it takes any number of routes.
+
+**Lemma 7.** With the stop sequences fixed, the least objective over all choices
+of types and refusals is the optimum of the transportation problem with costs
+$`v_k(\rho)`$ and capacities $`n_k`$, $`n_0 = \infty`$.
+
+*Proof.* A choice gives every route a column $`k(\rho)`$ and a set $`S(\rho)`$. The
+routes share nothing but the units of a type, which count routes and not
+orders, and a route left at the depot takes no unit. So for fixed columns the
+objective is a sum over routes and each $`S(\rho)`$ is best chosen alone, which
+gives $`v_{k(\rho)}(\rho)`$; the least sum over the columns with at most $`n_k`$
+routes each is the transportation problem. $`\square`$
+
+One after the other the two decisions go wrong: the cheap van goes to the
+route it saves most on, that route is then refused, and so is one that would
+have paid on the van but not on the hired truck it was left with
+(`tests/test_vrp_fleet_choice.py`). $`v_k`$ is exact up to four optional orders on a
+route; on a longer one orders are refused one at a time while that gains.
+Orders left out stay in the bank, and in half of the steps a random part of
+them is offered the freed room before all others. Against the exact model on
+instances where refusing is cheap:
 [benchmarks/exact-vs-alns.md](benchmarks/exact-vs-alns.md).
+
+### Waiting that is paid for
+
+Insertion prices an order by the legs around it. With `time_cost = "duty"` a
+route also pays for the minutes it waits, so the shortest legs need not be the
+cheapest place. On a plan about to become the best one every order is tried at
+every place of its own route and priced in full. The fee, the legs and the
+service bound the money of a route from below; a place whose bound is not below
+the present money is skipped without a schedule (`vrp/reorder.py`).
+
+### What the search is held to
+
+Random days of two to four orders and up to four vehicles are small enough to
+try every plan: every order of the stops, every place for a return to the
+depot, every way to share the orders, every refusal (`tests/vrp_oracle.py`,
+written without a line of the search). The days come in nine classes: plain,
+breaks, second trips, traffic, shifts paid with their waiting, optional
+orders, two prices per vehicle and matrices without the triangle inequality.
+On 1,000 days of each class no plan of ALNS is below the optimum, and its best
+of three runs misses it on 6 days of 9,000. These are listed with their
+reasons in `tests/test_vrp_optimum.py`; each takes two moves of which neither
+pays alone. The exact model, on the classes it covers, gives the optimum of
+every day that can be served and proves the others infeasible.
 
 ## 4. Timing of a fixed sequence: difference constraints
 
@@ -495,11 +580,25 @@ with $`\mathcal D_\theta`$ the depot deliveries of trip $`\theta`$ (loaded at it
 start) and $`\mathcal C_\theta`$ its collections (unloaded at its end). A depot
 delivery inserted after position $`i`$ therefore needs room from the start of
 its trip to $`i`$, a collection from $`i`$ to the end of its trip; both are prefix
-or suffix scans per trip. Reload stops enter plans through the merge operator:
-$`A \oplus \text{reload} \oplus B`$ keeps every trip's loads, so only the timing
-of the day has to be checked, and $`B`$ may come from another (e.g. hired) type
-if its orders are admissible. Emptied trips are removed (a reload stop that
-starts, ends or repeats a trip is dropped).
+or suffix scans per trip.
+
+Insertion puts orders between the stops a route has, so by itself it can
+lengthen a trip but not start one. Reload stops enter plans in three ways:
+
+* before every repair each vehicle with trips to spare gets an empty trip
+  before its first trip, between two trips and after the last one. An empty
+  trip costs no kilometre, so the repair prices the first order on it at the
+  whole way out and back and compares a new trip with a longer one like any
+  two places. In half of the steps one trip is also cut in two;
+* the merge operator joins two days: $`A \oplus \text{reload} \oplus B`$ keeps
+  every trip's loads, so only the timing of the day has to be checked, and
+  $`B`$ may come from another (e.g. hired) type if its orders are admissible;
+* an order still left out is tried with a reload stop at every place of every
+  route that may take one.
+
+Emptied trips are removed (a reload stop that starts, ends or repeats a trip
+is dropped), and so is a reload stop whose two trips fit into one load if the
+day costs less without it (`vrp/trips.py`).
 
 ## 4c. Time-dependent travel
 
@@ -538,11 +637,22 @@ adds no breakpoint. Mapping each such event back to the depot through the
 $`\beta`$ of the preceding legs gives the stated set. $`\square`$
 
 The verifier evaluates $`R(x) - x`$ at these candidates and at $`\max(e_0, a_k)`$, $`\lambda_0`$
-(exact shortest duration, tested against a 400-point grid). The search uses a
-sound test instead: the route passes the shift cap if leaving at $`\max(e_0, a_k)`$ or at
-$`\lambda_0`$ keeps it within $`T_k`$ (both are schedules), so it never accepts an
-infeasible route and may, rarely, reject a feasible one. Time costs are
-charged on free-flow minutes.
+(exact shortest duration, tested against a 400-point grid). The search needs
+less: whether some departure keeps the cap $`T_k`$.
+
+**Lemma 3a.** If leaving at $`x`$ takes $`T_k + o`$ minutes with $`o > 0`$, every
+departure in $`[x, x + o)`$ is too long as well.
+
+*Proof.* $`R`$ does not decrease, so for $`y`$ in that interval
+$`R(y) - y \ge R(x) - y = T_k + o - (y - x) > T_k`$. $`\square`$
+
+One pass along the route from $`x`$ gives $`R(x)`$, the slope of $`R`$ to the right
+of $`x`$ and the distance to its next bend, so the linear piece is decided in
+closed form and the walk goes on after the bend or after $`x + o`$, whichever is
+later. $`R`$ has finitely many bends, so the walk from $`\max(e_0, a_k)`$ ends at the
+earliest departure within the cap or passes $`\lambda_0`$ (`traffic.first_within`).
+Trying the two ends of the interval is not enough: leaving between two rush
+hours may be the only way. Time costs are charged on free-flow minutes.
 
 ## 4d. The schedule handed to the driver
 
@@ -601,6 +711,12 @@ prices a delay explicitly (`vrp/lateness.py`):
   $`\lambda_k \ge 0`$ and the other constraints of section 4, solved by GLOP.
   The constraint matrix is a network matrix, so the dual is a min-cost flow.
 
+Only windows may be broken. A route that needs a break is solved for every
+admissible place of it (Lemmas 1 and 1a) and the least late one is taken. Under
+traffic every start time is a non-decreasing function of the departure, so the
+earliest departure that keeps the shift cap (Lemma 3a) is the least late at
+every stop at once, for the maximum and for any weighted sum.
+
 ## 6. Exact CP-SAT model
 
 One `AddCircuit` per vehicle unit over its depot and the service nodes it may
@@ -608,7 +724,11 @@ serve; a self-loop means "skip this node", a depot self-loop means "unit
 unused". Literal $`x^u_{ij} \Rightarrow B^u_j \ge B^u_i + s_i + t^u_{ij}`$ and
 $`Q^u_j = Q^u_i + q_j`$; pairs share the visit literal; ride limits and the
 shift cap are linear constraints guarded by it; identical units are used in
-order (symmetry breaking). Travel is rounded **up** on a 0.01 min grid, so any
+order (symmetry breaking). A delivery starts at least $`g_{pd}`$ after its pickup,
+where $`g_{pd}`$ is the quickest way from one to the other over any stops, their
+service included (Floyd-Warshall): on a road matrix the direct leg can be
+longer than a detour and would cut off feasible plans. Travel is rounded
+**up** on a 0.01 min grid, so any
 model solution is feasible in reals; the verifier re-prices it.
 
 CP-SAT proves the optimum of all 40 random instances of the full model in

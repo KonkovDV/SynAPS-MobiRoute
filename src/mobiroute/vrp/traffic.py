@@ -14,10 +14,11 @@ carry the rest of the module:
 
 So the insertion test of the static model carries over unchanged, with
 ``arrive``/``depart_by`` in place of ``+ t``/``- t`` (exact for windows).
-What does not carry over is the closed-form shortest route duration: with a
-shift cap the search uses a sound test (departing at the earliest or the
-latest feasible time), while the verifier computes the exact minimum over
-the finitely many departure times at which the duration function bends.
+What does not carry over is the closed-form shortest route duration. With a
+shift cap the search looks for a departure that keeps it, walking the linear
+pieces of the duration function from the left and jumping over those that
+cannot hold one (:func:`first_within`); the verifier computes the minimum
+itself, over the finitely many departures at which the function bends.
 Time costs are charged on free-flow minutes.
 """
 
@@ -147,13 +148,67 @@ def duration_candidates(
     return out
 
 
-def route_ok(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
-    """Feasibility of a fixed sequence under time-dependent travel (search side).
+def first_within(
+    speed: SpeedProfile,
+    seq: Sequence[int],
+    lo: float,
+    hi: float,
+    cap: float,
+    e: Sequence[float],
+    s: Sequence[float],
+    time: Sequence[Sequence[float]],
+) -> float | None:
+    """The earliest departure in ``[lo, hi]`` that is back within ``cap`` minutes.
 
-    Windows are decided exactly by the earliest schedule. A shift cap is
-    tested soundly: the route passes if leaving at the earliest or at the
-    latest on-time departure keeps it within the cap (both are schedules);
-    the verifier checks the exact minimum.
+    The return ``R(x)`` never falls as the departure ``x`` grows, so if
+    leaving at ``x`` is ``over`` minutes too long, every departure up to
+    ``x + over`` is too long as well. One pass along the route also gives the
+    slope of ``R`` right of ``x`` and the ``room`` to its next bend, so the
+    linear piece that starts at ``x`` is decided in closed form. Each step
+    passes at least one bend, and a route has finitely many.
+    """
+    starts, factors = speed.starts, speed.factors
+    n = len(starts)
+    x = lo
+    for _ in range((2 * n + 1) * len(seq) + 8):
+        at, slope, room = x, 1.0, math.inf
+        for k in range(1, len(seq)):
+            a, b = seq[k - 1], seq[k]
+            leave = at + s[a]
+            arr = arrive(speed, leave, time[a][b])
+            if slope > 0.0:
+                if time[a][b] > 0.0:
+                    # The leg starts in period u and ends in period v.
+                    u = max(0, bisect.bisect_right(starts, leave) - 1)
+                    v = max(0, bisect.bisect_right(starts, arr) - 1)
+                    if u + 1 < n:
+                        room = min(room, (starts[u + 1] - leave) / slope)
+                    slope = slope * factors[u] / factors[v]
+                    if v + 1 < n:
+                        room = min(room, (starts[v + 1] - arr) / slope)
+                if arr < e[b]:
+                    room = min(room, (e[b] - arr) / slope)
+                    slope = 0.0
+            at = arr if arr > e[b] else e[b]
+        over = at - x - cap
+        if over <= EPS:
+            return x
+        if slope < 1.0:
+            step = over / (1.0 - slope)
+            if step <= room:
+                return x + step if x + step <= hi + EPS else None
+        x += max(over, room)
+        if x > hi + EPS or x == math.inf:
+            return None
+    return None
+
+
+def route_ok(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
+    """Exact feasibility of a fixed sequence under time-dependent travel (search side).
+
+    Windows are decided by the earliest schedule, the shift cap by
+    :func:`first_within` between the earliest departure and the latest one
+    that is still on time everywhere.
     """
     speed = c.speed[t]
     assert speed is not None
@@ -171,8 +226,7 @@ def route_ok(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
     if begin[-1] - begin[0] <= cap + EPS:
         return True
     latest = backward(speed, seq, lim, c.s, time)[0]
-    late_run = forward(speed, seq, latest, c.e, c.s, time)
-    return late_run[-1] - latest <= cap + EPS
+    return first_within(speed, seq, c.t_min[t], latest, cap, c.e, c.s, time) is not None
 
 
 def candidates(

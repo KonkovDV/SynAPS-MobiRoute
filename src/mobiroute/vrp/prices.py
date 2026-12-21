@@ -162,7 +162,7 @@ def shadow_prices(pool: RoutePool, plan: Solution) -> Prices:
     assigner = TypeAssigner(c, lambda t, nodes: route_exact(c, t, nodes))
     for route in plan.routes:
         if route.nodes:
-            for t in assigner.options(route):
+            for t in assigner.offers(route).whole:
                 pool.add_route(t, route.nodes)
     plan_value = sum(route_money(c, r.vehicle_type, r.nodes) for r in plan.routes if r.nodes)
     plan_value += sum(c.penalty[r] for r in plan.unassigned)

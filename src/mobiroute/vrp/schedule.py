@@ -296,6 +296,53 @@ def compact_schedule(inst: Instance, vehicle_type: int, nodes: Sequence[int]) ->
     return replace(timing, earliest=tuple(-to_zero[k] for k in range(z)))
 
 
+def rest_places(
+    inst: Instance, vehicle_type: int, nodes: Sequence[int]
+) -> tuple[float, list[tuple[int | None, int | None]], float]:
+    """``(driving, places, excess)``: where the driver may take the break of this route.
+
+    A place is a pair of gaps: the one holding the break (the second part of
+    a split one) and the one holding the first part, ``None`` for a whole
+    break. ``[(None, None)]`` means the route needs no break. No place at all
+    means the driving limit cannot be kept, and ``excess`` says by how many
+    minutes: over the whole day, or in the longer stint of the best cut.
+    """
+    vt = inst.vehicle_types[vehicle_type]
+    time = inst.profiles[vt.profile].time
+    legs = [time[a][b] for a, b in pairwise([vt.start_depot, *nodes, vt.end_depot])]
+    driving = math.fsum(legs)
+    rule = vt.breaks
+    if rule is None:
+        return driving, [(None, None)], 0.0
+    # A live snapshot starts the counter at the driving already done. The
+    # minutes reported stay the legs of this route; the rule sees both.
+    accounted = driving + vt.prior_driving
+    if accounted <= rule.max_driving + TIME_EPS:
+        return driving, [(None, None)], 0.0
+    daily = rule.max_driving if vt.break_taken else 2 * rule.max_driving
+    if accounted > daily + TIME_EPS:
+        return driving, [], accounted - daily
+    # Driving done at each place a rest can go: before and after every leg.
+    cuts = [vt.prior_driving]
+    for leg in legs:
+        cuts.append(cuts[-1] + leg)
+    lo, hi = accounted - rule.max_driving - TIME_EPS, rule.max_driving + TIME_EPS
+    admissible = [k for k in range(len(legs)) if lo <= cuts[k] <= hi or lo <= cuts[k + 1] <= hi]
+    if not admissible:
+        # No cut leaves both stints within the limit: one leg is longer than
+        # the limit, or the legs step over [accounted - D, D] (200, 200 and
+        # 140 minutes with D = 270). The deficit is the best cut's: the longer
+        # stint it leaves, minus D. It is positive, since a cut within the
+        # limit on both sides would be admissible.
+        return driving, [], min(max(x, accounted - x) for x in cuts) - rule.max_driving
+    places: list[tuple[int | None, int | None]] = [(k, None) for k in admissible]
+    if rule.split is not None:
+        # Two parts: the second goes where a whole break could go (the driving
+        # counter resets only after it), the first in any earlier gap.
+        places += [(k, first) for k in admissible for first in range(k)]
+    return driving, places, 0.0
+
+
 def route_timing(inst: Instance, vehicle_type: int, nodes: Sequence[int]) -> RouteTiming:
     """Earliest and latest schedules and the shortest feasible duration.
 
@@ -316,44 +363,12 @@ def route_timing(inst: Instance, vehicle_type: int, nodes: Sequence[int]) -> Rou
     vt = inst.vehicle_types[vehicle_type]
     if inst.profiles[vt.profile].speed is not None:
         return _timing_traffic(inst, vehicle_type, nodes)
-    time = inst.profiles[vt.profile].time
-    seq = [vt.start_depot, *nodes, vt.end_depot]
-    legs = [time[a][b] for a, b in pairwise(seq)]
-    driving = math.fsum(legs)
-    rule = vt.breaks
-    # A live snapshot starts the counter at the driving already done. The
-    # minutes reported below stay the legs of this route; the rule sees both.
-    accounted = driving + (vt.prior_driving if rule is not None else 0.0)
-    if rule is not None and vt.break_taken:
-        if accounted > rule.max_driving + TIME_EPS:
-            short = Infeasibility(round(accounted - rule.max_driving, 6), ("DRIVING",))
-            return RouteTiming(False, (), (), math.inf, short, None, driving)
-        return _timing_with(inst, vehicle_type, nodes, None, driving)
-    if rule is None or accounted <= rule.max_driving + TIME_EPS:
-        return _timing_with(inst, vehicle_type, nodes, None, driving)
-    if accounted > 2 * rule.max_driving + TIME_EPS:
-        short = Infeasibility(round(accounted - 2 * rule.max_driving, 6), ("DRIVING",))
-        return RouteTiming(False, (), (), math.inf, short, None, driving)
-    # Driving done at each place a rest can go: before and after every leg.
-    cuts = [vt.prior_driving]
-    for leg in legs:
-        cuts.append(cuts[-1] + leg)
-    lo, hi = accounted - rule.max_driving - TIME_EPS, rule.max_driving + TIME_EPS
-    admissible = [k for k in range(len(legs)) if lo <= cuts[k] <= hi or lo <= cuts[k + 1] <= hi]
-    if not admissible:
-        # No cut leaves both stints within the limit: one leg is longer than
-        # the limit, or the legs step over [accounted - D, D] (200, 200 and
-        # 140 minutes with D = 270). The deficit is the best cut's: the longer
-        # stint it leaves, minus D. It is positive, since a cut within the
-        # limit on both sides would be admissible.
-        excess = min(max(x, accounted - x) for x in cuts) - rule.max_driving
+    driving, places, excess = rest_places(inst, vehicle_type, nodes)
+    if not places:
         short = Infeasibility(round(excess, 6), ("DRIVING",))
         return RouteTiming(False, (), (), math.inf, short, None, driving)
-    places: list[tuple[int, int | None]] = [(k, None) for k in admissible]
-    if rule.split is not None:
-        # Two parts: the second goes where a whole break could go (the driving
-        # counter resets only after it), the first in any earlier gap.
-        places += [(k, first) for k in admissible for first in range(k)]
+    if places == [(None, None)]:
+        return _timing_with(inst, vehicle_type, nodes, None, driving)
     best: RouteTiming | None = None  # shortest feasible place so far
     closest: RouteTiming | None = None  # infeasible place that misses by the least
     floor: float | None = None  # duration without any rest: a lower bound

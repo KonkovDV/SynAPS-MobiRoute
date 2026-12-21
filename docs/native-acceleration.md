@@ -2,11 +2,12 @@
 
 [Русская версия](native-acceleration.ru.md)
 
-Two hot paths are compiled with PyO3 (`native/mobiroute_native`):
+Three hot paths are compiled with PyO3 (`native/mobiroute_native`):
 
 | Kernel | Used by | Python reference | Parity tests |
 | --- | --- | --- | --- |
 | `VrpKernel` (`src/vrp.rs`) | `mobiroute.vrp`: regret repair, insertion tests, exact route timing (rests, split breaks, reload stops, time-dependent travel), guided ejection | `vrp/insertion.py`, `Alns._eject_insert` | `tests/test_vrp_native.py` — identical plans and ALNS trajectories, including rests, reloads, split breaks and rush hours |
+| `min_cost_assignment` (`src/assignment.rs`) | `mobiroute.vrp`: which vehicle type drives which route and which optional orders are refused, in the repair and in merges | `vrp/fleet.py` | `tests/test_vrp_native.py`, `tests/test_vrp_fleet_choice.py` — the same choice among equally cheap ones |
 | `InsertionEngine` (`src/lib.rs`) | paratransit kernel: greedy, beam, ALNS, online insertion | `solvers/insertion_kernel.py` (structure-of-arrays oracle) | `tests/test_insertion_kernel.py`, `test_native_*` |
 
 Without the extension the rich-VRP engine falls back to Python and gives the
@@ -76,17 +77,28 @@ guess.
    slices with iterator walks over the arc lists. Median of five runs on
    Cordeau a4-48: 2.86 ms an iteration with unwind before, 2.63 with abort,
    2.45 after the change.
+9. Which vehicle for which route. Once types, refusals and merges asked
+   for the cheapest assignment of vehicles to routes on most steps, the
+   successive shortest paths in Python took two thirds of a cargo day.
+   They moved into the kernel with the arcs stored and scanned in the
+   order of the reference: two vans often cost the same, and the choice
+   between them must not depend on the backend. A cargo day of 120
+   orders fell from 1.81 to 0.61 s for the same plan. The other half of
+   the work was not to do it: moving an order to another route now
+   starts from what its removal saves, and a route whose cheapest arcs
+   already cost more is skipped (4.85 to 2.22 s on a day with optional
+   orders, same plan).
 
 Current cost per iteration ([benchmarks/vrp-speed.md](benchmarks/vrp-speed.md),
-`python benchmark/measure_vrp_speed.py`): Rust is 10× faster on Solomon R101,
-14× on a Sartori–Buriol PDPTW, 42× on Cordeau DARP (exact ride checks), 6.5×
-on a cargo day with rush hours and 5.5× on a store day with split breaks,
-with identical plans. On the 8-type cargo day it is 5.4×: there the operators
-that still run in Python (vehicle-type assignment, route merges) are the next
-bottleneck and the first candidates for the kernel. On R101 the local
-search, also Python, costs about 10% of an iteration. The ratios move with
-the machine: the table was rerun for 0.6 on a faster one, where the Python
-side gained more than the Rust side.
+`python benchmark/measure_vrp_speed.py`): Rust is 12× faster on Solomon R101,
+14× on a Sartori–Buriol PDPTW, 39× on Cordeau DARP (exact ride checks), 12×
+on a cargo day with rush hours, 8.5× on the same day without them and 8× on a
+store day with split breaks, with identical plans. On the cargo day no single
+operator stands out any more. The largest share, a quarter of the profiled
+time, goes to pricing a route on every vehicle type (`fleet.offers`), which is
+Python and the next candidate for the kernel; the kernel's own calls take
+about 13%. On R101 the local search, also Python, takes another quarter. The
+ratios move with the machine, so compare them inside one table.
 
 ## How the paratransit kernel got fast
 

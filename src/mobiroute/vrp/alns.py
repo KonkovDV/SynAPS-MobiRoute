@@ -6,14 +6,20 @@ Ropke & Pisinger (2006) structure with one destroy operator from Christiaens
 * destroy - random, worst (largest saving), related (Shaw 1998: distance,
   time and size), string (SISR: short strings cut from neighbouring routes),
   route (a whole small route, which is how vehicles get saved);
+* room for the repair - on half of the steps the routes that remain choose
+  their vehicle types anew (:mod:`mobiroute.vrp.fleet`), and some of the orders
+  that were waiting are offered the room before those just removed; vehicles
+  with trips to spare are given empty ones (:mod:`mobiroute.vrp.trips`);
 * repair - regret-1/2/3 insertion (:func:`~mobiroute.vrp.insertion.regret_repair`),
   with or without noise;
 * adaptive operator weights over segments of iterations;
 * simulated annealing acceptance with a temperature set so that a 5% worse
   plan is accepted with probability 1/2 at the start;
-* on every new best plan, left-out orders are tried in short routes by exact
-  re-sequencing (:mod:`mobiroute.vrp.reseat`): the two-moves-at-once case
-  that one destroy-and-repair step cannot reach.
+* on every new best plan, merges (:mod:`mobiroute.vrp.merge`), local search,
+  left-out orders tried in short routes by exact re-sequencing
+  (:mod:`mobiroute.vrp.reseat`: the two-moves-at-once case that one step
+  cannot reach) and, when waiting is paid for, orders moved inside their
+  routes (:mod:`mobiroute.vrp.reorder`).
 
 When the instance ranks vehicles first (``vehicle_penalty > 0``) a fleet
 reduction phase runs first: drop the smallest route, cap the fleet one below
@@ -35,7 +41,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, Literal
 
-from mobiroute.vrp.fleet import TypeAssigner, route_money
+from mobiroute.vrp.fleet import Assignment, TypeAssigner
 from mobiroute.vrp.insertion import (
     Compiled,
     RouteState,
@@ -44,15 +50,16 @@ from mobiroute.vrp.insertion import (
     regret_repair,
     remove_requests,
     route_exact,
-    tidy_reloads,
 )
 from mobiroute.vrp.local_search import LocalSearch
 from mobiroute.vrp.local_search import applies as local_search_applies
 from mobiroute.vrp.merge import RouteMerger
 from mobiroute.vrp.model import Instance
+from mobiroute.vrp.reorder import Reorder
 from mobiroute.vrp.reseat import Reseater
 from mobiroute.vrp.setpart import RoutePool, solve_set_partitioning
-from mobiroute.vrp.solution import MUST_SERVE_PENALTY, Route, RouteCosts, Solution, evaluate
+from mobiroute.vrp.solution import MUST_SERVE_PENALTY, RouteCosts, Solution, evaluate
+from mobiroute.vrp.trips import Trips
 from mobiroute.vrp.verify import Verdict, verify
 
 Backend = Literal["auto", "python", "native"]
@@ -160,6 +167,12 @@ def _kernel_for(c: Compiled) -> Any:
     return build_kernel(c)
 
 
+def _assignment_for(backend: str) -> Assignment | None:
+    from mobiroute.vrp.native import native_assignment
+
+    return native_assignment() if backend == "native" else None
+
+
 def make_repair(c: Compiled, backend: Backend) -> tuple[RepairFn, str]:
     """Pick the repair implementation: native kernel if present, else Python."""
     if backend != "python":
@@ -177,6 +190,16 @@ def _by_distance(row: tuple[float, ...], n: int) -> list[int]:
     """Node indices sorted by distance from the row's node (ties by index)."""
     return sorted(range(n), key=lambda b: (row[b], b))
 
+
+#: The share of steps that pick the vehicle types anew before the repair as well:
+#: an order just removed may be what kept its route on the vehicle it had.
+RETYPE = 0.5
+#: On days with multi-trip vehicles, the share of steps that also cut a trip in
+#: two before the repair (:meth:`mobiroute.vrp.trips.Trips.seed`).
+CUT_TRIP = 0.5
+#: While a plan leaves orders out, the share of steps that offer the room made
+#: by the removal to those orders first (:meth:`Alns._serve_waiting`).
+WAITING_FIRST = 0.5
 
 #: From this many requests on the search runs in granular mode: worst removal
 #: prices a request by the arcs around its stops instead of re-summing its
@@ -366,8 +389,16 @@ class Alns:
         self._polished_routes: set[tuple[int, ...]] = set()
         self.repair, self.backend = make_repair(self.c, self.cfg.backend)
         self.kernel = _kernel_for(self.c) if self.backend == "native" else None
-        self.assigner = TypeAssigner(self.c, self._route_ok)
+        #: Orders that may be refused at a price (a finite ``penalty``).
+        self._optional = frozenset(
+            r for r, price in enumerate(self.c.penalty) if price < MUST_SERVE_PENALTY
+        )
+        self.assigner = TypeAssigner(
+            self.c, self._route_ok, self._optional, _assignment_for(self.backend)
+        )
         self.reseat = Reseater(self.c)
+        self.reorder = Reorder(self.c, self._route_ok)
+        self.trips = Trips(self.c, self._insertion, self._route_ok)
         use_merge = (
             self.cfg.merge
             if self.cfg.merge is not None
@@ -382,8 +413,6 @@ class Alns:
             LocalSearch(self.c) if self.cfg.local_search and local_search_applies(self.c) else None
         )
         self.pool = RoutePool(self.c) if self.cfg.setpart or self.cfg.keep_pool else None
-        #: Orders that may be refused at a price (a finite ``penalty``).
-        self._optional = {r for r, price in enumerate(self.c.penalty) if price < MUST_SERVE_PENALTY}
         self._sp_every = self.cfg.sp_every or max(250, self.cfg.iterations // 8)
         self.sp_calls = self.sp_improved = 0
         self.sp_seconds = 0.0
@@ -427,9 +456,19 @@ class Alns:
         return [r for r, hit in enumerate(mark) if hit]
 
     def _removal_count(self, n_served: int) -> int:
+        """Orders to take out: between ``remove_min`` and ``remove_share`` of the plan.
+
+        On a plan so small that the share is below the minimum, always taking
+        ``remove_min`` would rebuild all of it, or nearly all, at every step,
+        and the repair knows only a few ways to do that. There the count
+        starts at one.
+        """
         cfg = self.cfg
+        share = int(cfg.remove_share * n_served)
         lo = min(cfg.remove_min, n_served)
-        hi = min(cfg.remove_max, max(lo, int(cfg.remove_share * n_served)))
+        hi = min(cfg.remove_max, max(lo, share))
+        if share < cfg.remove_min:
+            lo = min(1, lo)
         return self.rng.randint(lo, hi) if hi > 0 else 0
 
     def _destroy(self, op: int, sol: Solution) -> Solution:
@@ -449,72 +488,85 @@ class Alns:
             drop = self.destroy.string(sol, served, q, focus)
         else:
             drop = self.destroy.route(sol, served, q)
-        return remove_requests(self.c, sol, drop)
+        return remove_requests(self.c, sol, drop, self._route_ok)
 
     def _step(self, cur: Solution, cap: int | None) -> tuple[Solution, int, int, int]:
         d_op = _roulette(self.d_weights, self.rng)
         r_op = _roulette(self.r_weights, self.rng)
         n_op = _roulette(self.n_weights, self.rng)
         partial = self._destroy(d_op, cur)
+        if self.c.n_types > 1 and self.rng.random() < RETYPE:
+            partial = self.assigner.improve(partial)
+        if self.trips.enabled:
+            if self.rng.random() < CUT_TRIP:
+                partial = self.trips.seed(partial, self.rng)
+            partial = self.trips.offer(partial, self.rng)
         noise = self.cfg.noise if n_op == 1 else 0.0
-        cand = self.assigner.improve(
-            self.repair(partial, r_op + 1, noise, self.rng.getrandbits(63), cap)
-        )
-        if self.merger is not None and self.iteration % max(1, self.cfg.merge_every) == 0:
-            cand = self.merger.improve(cand)
-        return self._drop_unprofitable(cand), d_op, r_op, n_op
+        if cap is None and cur.unassigned and self.rng.random() < WAITING_FIRST:
+            partial = self._serve_waiting(cur, partial, r_op + 1, noise)
+        cand = self.repair(partial, r_op + 1, noise, self.rng.getrandbits(63), cap)
+        if self.trips.enabled:
+            cand = self.trips.tidy(cand)
+        cand = self.assigner.improve(cand)
+        merge = self.iteration % max(1, self.cfg.merge_every) == 0
+        return self._settle(cand, cap, merge=merge), d_op, r_op, n_op
 
-    def _drop_unprofitable(self, sol: Solution) -> Solution:
-        """Leave out optional orders that cost more to serve than to refuse.
+    def _serve_waiting(
+        self, cur: Solution, partial: Solution, regret: int, noise: float
+    ) -> Solution:
+        """Offer the freed room to some of the orders ``cur`` left out before all others.
 
-        The repair inserts every order that fits, whatever its price. An order
-        with a finite ``penalty`` is worth serving only while taking it out of
-        its route saves less than the penalty. Orders are dropped one at a
-        time, best gain first, on the plan as it stands; when no single order
-        gains, a route whose orders are all optional is dropped whole if it
-        costs more than their penalties together (a far cluster: no order
-        alone pays for the trip back). Orders left out stay in ``unassigned``,
-        so the next repair offers them again in a new plan. Instances whose
-        orders must all be served never get here.
+        Offered together, the orders are ranked by regret, and on a fleet that
+        cannot take them all the same ones win every time: a short trip to a
+        single stop keeps two others at the depot however often the route is
+        rebuilt. So a random part of the waiting orders goes first. The rest
+        and the orders just removed are offered in the repair that follows.
+        Fleet reduction does without it: guided ejection makes room there.
         """
-        if not self._optional:
-            return sol
-        c = self.c
-        cur = sol
-        while True:
-            best: tuple[float, int, list[int], set[int]] | None = None
-            whole: tuple[float, int, list[int], set[int]] | None = None
-            for ri, route in enumerate(cur.routes):
-                on = c.requests_of(route.nodes)
-                free = on & self._optional
-                if not free:
-                    continue
-                t = route.vehicle_type
-                money = route_money(c, t, route.nodes)
-                if free == on:
-                    gain = money - sum(c.penalty[r] for r in on)
-                    if gain > 1e-9 and (whole is None or gain > whole[0]):
-                        whole = (gain, ri, [], set(on))
-                for r in sorted(free):
-                    rest = [n for n in route.nodes if c.node_req[n] != r]
-                    if c.has_reload:
-                        rest = tidy_reloads(c, rest)
-                    if not rest or not self._route_ok(t, rest):
-                        continue  # the whole-route case, or no triangle inequality
-                    gain = money - route_money(c, t, rest) - c.penalty[r]
-                    if gain > 1e-9 and (best is None or gain > best[0]):
-                        best = (gain, ri, rest, {r})
-            pick = best if best is not None else whole
-            if pick is None:
-                return cur
-            _gain, ri, rest, dropped = pick
-            routes = [r.copy() for k, r in enumerate(cur.routes) if k != ri]
-            if rest:
-                routes.insert(ri, Route(cur.routes[ri].vehicle_type, rest))
-            cur = Solution(routes, set(cur.unassigned) | dropped)
+        waiting = sorted(cur.unassigned)
+        ahead = set(self.rng.sample(waiting, self.rng.randint(1, len(waiting))))
+        served = self.repair(
+            Solution(partial.routes, ahead), regret, noise, self.rng.getrandbits(63), None
+        )
+        served = self._open_trips(served, None)
+        return Solution(served.routes, served.unassigned | (partial.unassigned - ahead))
+
+    def _open_trips(self, sol: Solution, cap: int | None) -> Solution:
+        """New trips for orders left out, until none pays."""
+        while sol.unassigned:
+            opened = self.trips.open_for(sol)
+            if opened is None:
+                break
+            sol = opened
+            if sol.unassigned:  # the new trip may take others along
+                sol = self.repair(sol, 2, 0.0, 0, cap)
+        return sol
+
+    def _settle(self, sol: Solution, cap: int | None, *, merge: bool) -> Solution:
+        """What a repaired plan still needs.
+
+        New trips for the orders left out, the merge scan if ``merge`` is set,
+        and no optional order that costs more to serve than to refuse
+        (:mod:`mobiroute.vrp.fleet`; the repair inserts whatever fits). A plan
+        that refused an order goes round again: a route without its heaviest
+        or its only refrigerated order may fit another route. Orders left out
+        stay in ``unassigned``, so the next repair offers them again.
+        """
+        for _ in range(self.inst.n_requests + 1):
+            if self.trips.enabled:
+                sol = self.trips.shorten(self._open_trips(sol, cap))
+            if merge and self.merger is not None:
+                sol = self.merger.improve(sol)
+            if not self._optional:
+                break
+            kept = self.assigner.improve(sol, refuse=True)
+            if kept.unassigned == sol.unassigned:
+                return kept
+            sol = kept
+        return sol
 
     def _polish(self, sol: Solution) -> Solution:
-        """Merge scan, local search and re-sequencing on a plan about to become the best one."""
+        """Merges, local search and better orders of stops for a plan about to become the best."""
         if self.merger is not None:
             sol = self.merger.improve(sol)
         if self.local is not None:
@@ -525,7 +577,7 @@ class Alns:
                 self._polished_routes = {tuple(r.nodes) for r in sol.routes}
             else:
                 sol = self.local.improve(sol)
-        return self.reseat.improve(sol)
+        return self.reorder.improve(self.reseat.improve(sol))
 
     def _setpart(self, best: Solution) -> tuple[Solution, float] | None:
         """Best recombination of pool routes, if it beats ``best``."""
@@ -645,6 +697,10 @@ class Alns:
             return ok
         return route_exact(self.c, t, nodes)
 
+    def _owed(self, sol: Solution) -> list[int]:
+        """Orders left out that must be served, in index order."""
+        return sorted(sol.unassigned - self._optional)
+
     def _eject_insert(self, sol: Solution, v: int, penalty: list[int]) -> Solution | None:
         """Guided ejection (Nagata & Braysy 2009): fit ``v`` by ejecting <= 2 orders.
 
@@ -709,14 +765,20 @@ class Alns:
     ) -> tuple[Solution, int]:
         """Route elimination: drop a small route, then eject and perturb until all fit.
 
-        An attempt gives up after ``stall`` steps without a smaller bank; the
-        phase stops at the first failed attempt or when its budget runs out.
+        Only the orders that must be served have to fit: an optional one may
+        stay out at its price. A plan with a vehicle fewer replaces the best
+        one when it is cheaper as the instance prices it, which a small
+        ``vehicle_penalty`` does not promise. An attempt gives up after
+        ``stall`` steps without fewer such orders waiting; the phase stops
+        after ``attempts_per_size`` failures in a row, when its budget runs
+        out, or at once if the best plan already leaves such an order out.
         """
         stall = 3000
         attempts_per_size = 3
         budget = iterations
         failures = 0
-        while not self._out_of_time(limit) and iterations > 0:
+        value = search_objective(self.inst, best, self._costs)
+        while not self._out_of_time(limit) and iterations > 0 and not self._owed(best):
             used = [r for r in best.routes if r.nodes]
             if len(used) <= 1:
                 return best, budget - iterations
@@ -727,19 +789,25 @@ class Alns:
             drop = self.c.requests_of(victim.nodes)
             cur = self.assigner.improve(
                 self.repair(
-                    remove_requests(self.c, best, drop), 2, 0.0, self.rng.getrandbits(63), target
+                    remove_requests(self.c, best, drop, self._route_ok),
+                    2,
+                    0.0,
+                    self.rng.getrandbits(63),
+                    target,
                 )
             )
+            cur = self._settle(cur, target, merge=False)
             penalty = [1] * self.inst.n_requests
             steps = since_better = 0
-            smallest_bank = len(cur.unassigned)
-            while cur.unassigned and steps < iterations and since_better < stall:
+            owed = self._owed(cur)
+            smallest_bank = len(owed)
+            while owed and steps < iterations and since_better < stall:
                 if self._out_of_time(limit):
                     break
                 steps += 1
                 since_better += 1
                 self.iteration += 1
-                v = self.rng.choice(sorted(cur.unassigned))
+                v = self.rng.choice(owed)
                 moved = self._eject_insert(cur, v, penalty)
                 penalty[v] += 1
                 if moved is not None:
@@ -747,22 +815,24 @@ class Alns:
                 # Perturb: one ruin-and-recreate step under the fleet cap; keep it
                 # unless it leaves more orders in the bank.
                 cand, *_ = self._step(cur, target)
-                if len(cand.unassigned) <= len(cur.unassigned):
+                if len(self._owed(cand)) <= len(self._owed(cur)):
                     cur = cand
-                if len(cur.unassigned) < smallest_bank:
-                    smallest_bank = len(cur.unassigned)
+                owed = self._owed(cur)
+                if len(owed) < smallest_bank:
+                    smallest_bank = len(owed)
                     since_better = 0
             iterations -= steps
-            if cur.unassigned:
+            reached = math.inf if owed else search_objective(self.inst, cur, self._costs)
+            if reached >= value - 1e-9:
                 failures += 1
                 if failures >= attempts_per_size:
                     return best, budget - iterations
                 continue
             failures = 0
-            best = cur
+            best, value = cur, reached
             if self.pool is not None:
                 self.pool.add(best)
-            self._record(best, search_objective(self.inst, best, self._costs))
+            self._record(best, value)
         return best, budget - iterations
 
     def solve(self, initial: Solution | None = None) -> SolveResult:
@@ -774,7 +844,7 @@ class Alns:
         )
         if start.unassigned:
             start = self.repair(start, 2, 0.0, cfg.seed, None)
-        start = self._drop_unprofitable(self._polish(self.assigner.improve(start)))
+        start = self._settle(self._polish(self.assigner.improve(start)), None, merge=True)
         self._record(start, search_objective(self.inst, start, self._costs))
         if self.pool is not None:
             self.pool.add(start)

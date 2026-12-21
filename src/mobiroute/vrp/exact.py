@@ -76,6 +76,33 @@ def open_day_horizon(inst: Instance, up: Callable[[float], int]) -> int | None:
     )
 
 
+def quickest_gaps(inst: Instance, vehicle_type: int) -> dict[tuple[int, int], float]:
+    """Least minutes from the start of a pickup to the start of its delivery, per pair.
+
+    The direct leg is not a lower bound on a road matrix: a detour over a
+    third stop can be quicker, service included. The value is therefore the
+    shortest path over the service nodes with ``service + travel`` on every
+    arc (Floyd-Warshall). Where the direct leg is the quickest way, as in any
+    matrix with the triangle inequality, its value is returned untouched.
+    """
+    time = inst.profile_of(vehicle_type).time
+    nodes = [n for req in inst.requests for n in req.nodes]
+    least = {a: {b: inst.nodes[a].service + time[a][b] for b in nodes} for a in nodes}
+    for via in nodes:
+        onward = least[via]
+        for a in nodes:
+            row = least[a]
+            head = row[via]
+            for b in nodes:
+                if head + onward[b] < row[b] - 1e-9:
+                    row[b] = head + onward[b]
+    return {
+        (req.pickup, req.delivery): least[req.pickup][req.delivery]
+        for req in inst.requests
+        if req.pickup is not None and req.delivery is not None
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class ExactRun:
     solution: Solution
@@ -149,6 +176,7 @@ def solve_exact(
         return min(horizon, down(x)) if math.isfinite(x) else horizon
 
     succ: dict[int, dict[tuple[int, int], Any]] = {}
+    quickest = {t: quickest_gaps(inst, t) for t in set(units)}
     for k, t in enumerate(units):
         vt = inst.vehicle_types[t]
         prof = inst.profiles[vt.profile]
@@ -261,7 +289,9 @@ def solve_exact(
                 continue
             vp, vd = visit[(k, req.pickup)], visit[(k, req.delivery)]
             model.add(vp == vd)
-            gap = up(inst.nodes[req.pickup].service + prof.time[req.pickup][req.delivery])
+            # Other stops may lie between the two, and on a road matrix a way
+            # through one of them can be quicker than the direct leg.
+            gap = up(quickest[t][(req.pickup, req.delivery)])
             # Time alone puts the pickup first. With no service and no leg
             # between the two stops (gap 0) the circuit could take the delivery
             # first at the same minute, so a pair gets at least one grid step.

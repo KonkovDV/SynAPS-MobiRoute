@@ -16,6 +16,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
+mod assignment;
 mod vrp;
 
 const STRIDE: usize = 16;
@@ -1584,6 +1585,7 @@ fn mobiroute_native(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<(
     module.add_function(wrap_pyfunction!(best_insert, module)?)?;
     module.add_class::<InsertionEngine>()?;
     module.add_class::<vrp::VrpKernel>()?;
+    module.add_function(wrap_pyfunction!(assignment::min_cost_assignment, module)?)?;
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

@@ -861,18 +861,80 @@ def apply_insertion(c: Compiled, nodes: list[int], r: int, i: int, j: int) -> li
     return _splice(nodes, i, -1, p if p >= 0 else d, -1)
 
 
-def remove_requests(c: Compiled, solution: Solution, requests: Iterable[int]) -> Solution:
-    """Take requests out of their routes; emptied routes disappear."""
+def _longer_leg(c: Compiled, t: int, nodes: Sequence[int], kept: Sequence[int]) -> bool:
+    """Whether a leg of ``kept`` takes longer than the way ``nodes`` made over the same gap.
+
+    ``kept`` is ``nodes`` without some stops. The way counts the service of
+    the stops left out, except under traffic, where a minute of service
+    covers less road than a minute of free flow.
+    """
+    time = c.time[t]
+    timed = c.speed[t] is not None
+    end = c.end[t]
+    last = at = c.start[t]  # the last stop that stays, and the last one passed
+    way = 0.0
+    pos = 0
+    for node in (*nodes, end):
+        way += time[at][node]
+        if node == (kept[pos] if pos < len(kept) else end):
+            if at != last and time[last][node] > way + EPS:
+                return True
+            last, way = node, 0.0
+            pos += 1
+        elif not timed:
+            way += c.s[node]
+        at = node
+    return False
+
+
+def remainder_ok(
+    c: Compiled,
+    t: int,
+    nodes: Sequence[int],
+    kept: list[int],
+    route_ok: Callable[[int, list[int]], bool] | None = None,
+) -> bool:
+    """Whether a legal route stays legal without some of its stops.
+
+    Under the triangle inequality the old schedule still fits: no new leg is
+    longer than the way it replaces. The exact check is needed in two cases:
+    on a road matrix where a leg is longer than the way through the stops
+    left out, and for a type with a rest rule, whose break may have had its
+    only legal place at one of them.
+    """
+    if c.brk_drive[t] == math.inf and not _longer_leg(c, t, nodes, kept):
+        return True
+    return route_exact(c, t, kept) if route_ok is None else route_ok(t, kept)
+
+
+def remove_requests(
+    c: Compiled,
+    solution: Solution,
+    requests: Iterable[int],
+    route_ok: Callable[[int, list[int]], bool] | None = None,
+) -> Solution:
+    """Take requests out of their routes; emptied routes disappear.
+
+    A route that is no longer legal without them (:func:`remainder_ok`) is
+    taken apart whole: insertion measures a new stop against the route's own
+    slack, so it must start from a route that can be driven.
+    """
     drop = set(requests)
     nodes_out = {n for r in drop for n in (c.pick[r], c.deliv[r]) if n >= 0}
+    left = set(solution.unassigned) | drop
     routes = []
     for route in solution.routes:
+        t = route.vehicle_type
         kept = [n for n in route.nodes if n not in nodes_out]
         if c.has_reload:
             kept = tidy_reloads(c, kept)
-        if kept:
-            routes.append(Route(route.vehicle_type, kept))
-    return Solution(routes, set(solution.unassigned) | drop)
+        if not kept:
+            continue
+        if len(kept) == len(route.nodes) or remainder_ok(c, t, route.nodes, kept, route_ok):
+            routes.append(Route(t, kept))
+        else:
+            left |= c.requests_of(kept)
+    return Solution(routes, left)
 
 
 def tidy_reloads(c: Compiled, nodes: list[int]) -> list[int]:

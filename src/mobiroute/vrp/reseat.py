@@ -9,12 +9,18 @@ reason (seed 2004: a collection had to move ahead of a new pair).
 For every order left out of a plan and every route short enough, this module
 searches all orders of the route's stops plus the new ones that put each
 pickup before its delivery, depth first. Windows (with the earliest
-departure, a lower bound on every arrival), capacity per dimension and the
-cost already spent prune the tree; a complete order is kept only if
+departure, a lower bound on every arrival), capacity per dimension and cost
+prune the tree; a complete order is kept only if
 :func:`mobiroute.vrp.insertion.route_exact` accepts it, so ride limits, the
 shift cap and drivers' breaks hold as everywhere else. The order joins the
 route that gains most against its price of refusal (the must-serve price for
 a mandatory order).
+
+The cost bound of a partial order is the money spent so far plus, for every
+stop still to come and for the return, its cheapest leg from any stop of the
+route: each of them is entered exactly once. A branch is dropped when the
+bound reaches the best money known, which starts at the most the route may
+cost for the order to be worth more there than anywhere tried before.
 
 The search is exact up to ``MAX_EXPANSIONS`` tree nodes per route and order;
 past that it keeps the best order found. Days with reload stops are left as
@@ -23,6 +29,7 @@ they are: their trips have structure this search does not model.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from mobiroute.vrp.fleet import route_money
@@ -62,10 +69,12 @@ class Reseater:
                     continue
                 if len(route.nodes) + len(new) > MAX_STOPS:
                     continue
-                found = self.best_order(t, [*route.nodes, *new])
+                money = route_money(c, t, route.nodes)
+                below = money + c.penalty[r] - (0.0 if best is None else best[0])
+                found = self.best_order(t, [*route.nodes, *new], below)
                 if found is None:
                     continue
-                gain = c.penalty[r] - (found[0] - route_money(c, t, route.nodes))
+                gain = c.penalty[r] - (found[0] - money)
                 if gain > 1e-9 and (best is None or gain > best[0]):
                     best = (gain, ri, found[1])
             if best is not None:
@@ -75,8 +84,13 @@ class Reseater:
                 cur = Solution(routes, set(cur.unassigned) - {r})
         return cur
 
-    def best_order(self, t: int, stops: Sequence[int]) -> tuple[float, list[int]] | None:
-        """Cheapest feasible order of ``stops`` on type ``t``: ``(money, nodes)``."""
+    def best_order(
+        self, t: int, stops: Sequence[int], below: float = math.inf
+    ) -> tuple[float, list[int]] | None:
+        """Cheapest feasible order of ``stops`` on type ``t``: ``(money, nodes)``.
+
+        ``None`` if there is none, or none cheaper than ``below``.
+        """
         c = self.c
         time, cost = c.time[t], c.cost[t]
         e, lat, s = c.e, c.l, c.s
@@ -91,13 +105,17 @@ class Reseater:
                 load0 = [a + b for a, b in zip(load0, c.demand[r], strict=True)]
         if any(load0[d] > cap[d] + EPS for d in range(dims)):
             return None
-        best_money = float("inf")
+        best_money = below
         best_nodes: list[int] | None = None
         expansions = 0
         order: list[int] = []
         placed: set[int] = set()
+        sources = [c.start[t], *todo]
+        entry = {v: min(cost[u][v] for u in sources if u != v) for v in todo}
+        home = min(cost[u][end] for u in todo)
 
-        def dfs(at: int, clock: float, load: list[float], spent: float) -> None:
+        # ``ahead`` is the least cost of the legs still to come.
+        def dfs(at: int, clock: float, load: list[float], spent: float, ahead: float) -> None:
             nonlocal best_money, best_nodes, expansions
             if len(order) == len(todo):
                 if clock + s[at] + time[at][end] > end_lim + EPS:
@@ -124,14 +142,16 @@ class Reseater:
                     step = [a - b for a, b in zip(load, q, strict=True)]
                 if any(step[d] > cap[d] + EPS for d in range(dims)):
                     continue
-                if spent + cost[at][v] >= best_money - 1e-9:
-                    continue  # every route money includes its arcs
+                rest = ahead - entry[v]
+                if spent + cost[at][v] + rest >= best_money - 1e-9:
+                    continue
                 expansions += 1
                 order.append(v)
                 placed.add(v)
-                dfs(v, arrive, step, spent + cost[at][v])
+                dfs(v, arrive, step, spent + cost[at][v], rest)
                 placed.discard(v)
                 order.pop()
 
-        dfs(c.start[t], c.t_min[t], load0, c.open_cost[t])
+        spent = c.open_cost[t] + c.svc_rate[t] * sum(c.s[n] for n in todo)
+        dfs(c.start[t], c.t_min[t], load0, spent, sum(entry.values()) + home)
         return None if best_nodes is None else (best_money, best_nodes)

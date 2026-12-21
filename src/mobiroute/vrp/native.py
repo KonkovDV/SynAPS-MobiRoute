@@ -9,15 +9,16 @@ fallback.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from mobiroute.vrp.fleet import Assignment
 from mobiroute.vrp.insertion import Compiled
 from mobiroute.vrp.solution import Route, Solution
 
 NativeRepair = Callable[[Solution, int, float, int, "int | None"], Solution]
 #: Major.minor of ``mobiroute_native`` whose ``VrpKernel`` matches this module.
-KERNEL_ABI = "0.7"
+KERNEL_ABI = "0.8"
 
 
 def _module() -> Any | None:
@@ -96,6 +97,20 @@ def kernel_args(c: Compiled) -> tuple[Any, ...]:
         c.brk_split,
         [None if sp is None else (list(sp.starts), list(sp.factors)) for sp in c.speed],
     )
+
+
+def native_assignment() -> Assignment | None:
+    """The kernel's twin of :func:`mobiroute.vrp.fleet.min_cost_assignment`, if it is there."""
+    module = _module()
+    if module is None:
+        return None
+    solve = module.min_cost_assignment
+
+    def assign(options: Sequence[dict[int, float]], capacity: Sequence[int]) -> list[int] | None:
+        found: list[int] | None = solve([sorted(o.items()) for o in options], list(capacity))
+        return found
+
+    return assign
 
 
 def build_kernel(c: Compiled) -> Any | None:

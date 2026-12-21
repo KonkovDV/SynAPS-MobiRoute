@@ -1,32 +1,58 @@
-"""Best vehicle type for every route: a transportation problem.
+"""Best vehicle type for every route and the orders to refuse: a transportation problem.
 
 Insertion builds routes one order at a time, so a vehicle whose fixed fee is
 charged up front is never attractive for a single order, even when the whole
-route would be cheaper on it. After each repair the engine therefore re-picks
-the vehicle type of every finished route:
+route would be cheaper on it. It also takes every order that fits, whatever
+the order is worth. After each repair the engine therefore decides anew, for
+every finished route, which type drives it and which of its optional orders
+are refused:
 
 * a route may move to any type whose capacity, skills, profile, shift and cap
   keep it feasible (checked exactly, schedule included);
-* type ``k`` offers at most ``count_k`` units;
-* minimise the sum of route costs.
+* an order with a finite ``penalty`` may be left out at that price;
+* type ``k`` offers at most ``count_k`` units.
 
-That is a transportation problem; it is solved exactly as a min-cost flow
-(source → route → type → sink) by successive shortest paths with
-Bellman-Ford on the residual graph. Options per route are cached by its
-stop sequence, because ALNS leaves most routes untouched between
-iterations, and the flow runs only when some route has a cheaper type.
+The two decisions are one problem. Taken in turn, the cheap vehicle goes to
+the route it saves most on; that route is then refused, and so is an order
+that would have paid on the cheap vehicle but not on the dear one it was
+left with. Let ``v_t(r)`` be the least money route ``r`` can cost on type
+``t``, over the subsets ``S`` of its optional orders whose absence leaves a
+route legal on ``t``: the money of ``r`` without ``S`` plus the prices of
+``S``. If every order of ``r`` is optional, the vehicle may also stay at the
+depot for the sum of their prices, and any number of routes may choose that.
+
+With the stop sequences fixed, the least objective over all choices of types
+and refusals is the optimum of the transportation problem with costs
+``v_t(r)``: routes share nothing but the units of a type, so inside a cell
+the best ``S`` can be picked on its own, and a route that is not driven takes
+no unit. The problem is solved exactly as a min-cost flow (source → route →
+type → sink) by successive shortest paths with Bellman-Ford on the residual
+graph. ``v`` itself is exact up to ``EXACT_REFUSAL`` optional orders on a
+route; on a longer one orders are refused one at a time while that gains.
+
+Offers per route are cached by its stop sequence, because ALNS leaves most
+routes untouched between iterations, and nothing is solved when no route has
+an offer below what it costs now.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from itertools import pairwise
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from itertools import combinations, pairwise
 
-from mobiroute.vrp.insertion import EPS, Compiled, route_loads
+from mobiroute.vrp.insertion import EPS, Compiled, remainder_ok, route_loads, tidy_reloads
 from mobiroute.vrp.solution import Route, Solution, charged_time, route_cost
 
+#: Optional orders on one route up to which every subset of them is priced for
+#: refusal. Two orders may each be worth refusing while the other one stays,
+#: and taking out the wrong one first ends with an empty route.
+EXACT_REFUSAL = 4
+
 RouteCheck = Callable[[int, list[int]], bool]
+Assignment = Callable[[Sequence[dict[int, float]], Sequence[int]], "list[int] | None"]
 
 
 def route_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
@@ -52,7 +78,7 @@ def route_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
     return total
 
 
-def _peak(c: Compiled, nodes: Sequence[int]) -> list[float]:
+def peak_load(c: Compiled, nodes: Sequence[int]) -> list[float]:
     """Highest load per dimension along a route (per trip if it reloads)."""
     rows = route_loads(c, nodes)
     return [max(row[d] for row in rows) for d in range(c.dims)]
@@ -121,59 +147,173 @@ def min_cost_assignment(
     return out
 
 
-class TypeAssigner:
-    """Re-picks vehicle types of a solution's routes (see module docstring)."""
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """The cheapest way to drive a route on one vehicle type, or not to drive it."""
 
-    def __init__(self, c: Compiled, route_ok: RouteCheck) -> None:
+    #: What the plan pays: the route and the prices of the refused orders.
+    money: float
+    nodes: tuple[int, ...]
+    refused: frozenset[int]
+
+
+@dataclass(frozen=True, slots=True)
+class _Offers:
+    #: The route as it stands, on its own type and on every other that may drive it.
+    whole: dict[int, float]
+    #: The best offer per type; column ``n_types`` is the vehicle that stays home.
+    best: dict[int, Offer]
+
+
+class TypeAssigner:
+    """Re-picks vehicle types and refused orders of a plan (see module docstring)."""
+
+    def __init__(
+        self,
+        c: Compiled,
+        route_ok: RouteCheck,
+        optional: AbstractSet[int] = frozenset(),
+        solve: Assignment | None = None,
+    ) -> None:
         self.c = c
         self.route_ok = route_ok
-        self.cache: dict[tuple[int, ...], dict[int, float]] = {}
+        self.optional = optional
+        self.solve = solve or min_cost_assignment
+        self.cache: dict[tuple[int, ...], _Offers] = {}
 
-    def options(self, route: Route) -> dict[int, float]:
+    def offers(self, route: Route) -> _Offers:
+        """What each type can do for ``route``."""
         key = tuple(route.nodes)
         cached = self.cache.get(key)
-        if cached is not None and route.vehicle_type in cached:
+        if cached is not None and route.vehicle_type in cached.whole:
             return cached
         c = self.c
-        allowed = set(range(c.n_types))
-        for r in c.requests_of(route.nodes):
-            allowed &= set(c.allowed[r])
+        own = route.vehicle_type
+        on = c.requests_of(route.nodes)
+        free = on & self.optional
+        types: Sequence[int] = range(c.n_types)
         if c.has_reload and any(c.reload_of[n] >= 0 for n in route.nodes):
-            # Reload stops belong to one vehicle type.
-            allowed = {route.vehicle_type}
-        peak = _peak(c, route.nodes)
-        found: dict[int, float] = {}
-        for t in sorted(allowed | {route.vehicle_type}):
-            if t != route.vehicle_type:
-                if any(peak[d] > c.cap[t][d] + EPS for d in range(c.dims)):
-                    continue
-                if not self.route_ok(t, route.nodes):
-                    continue
-            found[t] = route_money(c, t, route.nodes)
+            types = (own,)  # reload stops belong to one vehicle type
+        peak = peak_load(c, route.nodes)
+        whole: dict[int, float] = {}
+        best: dict[int, Offer] = {}
+        for t in types:
+            if t == own or (
+                all(t in c.allowed[r] for r in on)
+                and all(peak[d] <= c.cap[t][d] + EPS for d in range(c.dims))
+                and self.route_ok(t, route.nodes)
+            ):
+                whole[t] = route_money(c, t, route.nodes)
+            offer = self._offer(t, route.nodes, on, free, whole.get(t))
+            if offer is not None:
+                best[t] = offer
+        if free == on:
+            best[c.n_types] = Offer(math.fsum(c.penalty[r] for r in on), (), frozenset(on))
+        found = _Offers(whole, best)
         if len(self.cache) > 200_000:
             self.cache.clear()
         self.cache[key] = found
         return found
 
-    def improve(self, sol: Solution) -> Solution:
+    def _offer(
+        self, t: int, nodes: list[int], on: set[int], free: set[int], whole: float | None
+    ) -> Offer | None:
+        """The least of ``v_t`` over the subsets tried; ``whole`` is the route's own money."""
         c = self.c
-        if c.n_types == 1:
+        base = None if whole is None else Offer(whole, tuple(nodes), frozenset())
+        if not free:
+            return base
+        out = frozenset(r for r in on if t not in c.allowed[r])
+        if not out <= free:
+            return None  # an order that must be served may not ride on this type
+        choice = sorted(free - out)
+        if len(choice) > EXACT_REFUSAL:
+            best = base if not out else self._without(t, nodes, out, whole is not None)
+            while best is not None:
+                steps = (
+                    self._without(t, nodes, best.refused | {r}, whole is not None)
+                    for r in choice
+                    if r not in best.refused
+                )
+                step = min((x for x in steps if x is not None), key=_by_money, default=None)
+                if step is None or step.money >= best.money - 1e-9:
+                    return best
+                best = step
+            return None
+        best = base
+        for size in range(0 if out else 1, len(choice) + 1):
+            for more in combinations(choice, size):
+                step = self._without(t, nodes, out | set(more), whole is not None)
+                if step is not None and (best is None or step.money < best.money - 1e-9):
+                    best = step
+        return best
+
+    def _without(
+        self, t: int, nodes: list[int], refused: frozenset[int], legal: bool
+    ) -> Offer | None:
+        """``nodes`` on type ``t`` without some orders; ``legal`` if the whole route is."""
+        c = self.c
+        rest = [n for n in nodes if c.node_req[n] not in refused]
+        if c.has_reload:
+            rest = tidy_reloads(c, rest)
+        if not rest:
+            return None  # the vehicle that stays home is a column of its own
+        if legal:
+            if not remainder_ok(c, t, nodes, rest, self.route_ok):
+                return None
+        else:
+            peak = peak_load(c, rest)
+            if any(peak[d] > c.cap[t][d] + EPS for d in range(c.dims)):
+                return None
+            if not self.route_ok(t, rest):
+                return None
+        prices = math.fsum(c.penalty[r] for r in refused)
+        return Offer(route_money(c, t, rest) + prices, tuple(rest), refused)
+
+    def improve(self, sol: Solution, *, refuse: bool = False) -> Solution:
+        """``sol`` with the best types for its routes and, if ``refuse``, the best refusals."""
+        refuse = refuse and bool(self.optional)
+        if self.c.n_types == 1 and not refuse:
             return sol
         routes = [r for r in sol.routes if r.nodes]
         if not routes:
             return sol
-        opts = [self.options(r) for r in routes]
-        cheaper = (
-            min(o.values()) < o[r.vehicle_type] - 1e-9 for o, r in zip(opts, routes, strict=True)
-        )
-        if not any(cheaper):
+        rows = [self.offers(r) for r in routes]
+        now = [row.whole[r.vehicle_type] for row, r in zip(rows, routes, strict=True)]
+        least = (min(self.prices(row, refuse).values()) for row in rows)
+        if not any(low < money - 1e-9 for low, money in zip(least, now, strict=True)):
             return sol
-        choice = min_cost_assignment(opts, c.count)
+        found = self.assign(routes, sol.unassigned, refuse=refuse)
+        return sol if found is None or found[0] >= sum(now) - 1e-9 else found[1]
+
+    @staticmethod
+    def prices(row: _Offers, refuse: bool) -> dict[int, float]:
+        """Money of a route per type, with refusals (and the vehicle at home) or without."""
+        return {t: o.money for t, o in row.best.items()} if refuse else row.whole
+
+    def assign(
+        self, routes: Sequence[Route], unassigned: AbstractSet[int], *, refuse: bool
+    ) -> tuple[float, Solution] | None:
+        """The optimum of the transportation problem and its plan, ``None`` if there is none.
+
+        The types the routes have now need not respect the size of the fleet.
+        """
+        rows = [self.offers(r) for r in routes]
+        options = [self.prices(row, refuse) for row in rows]
+        units = [*self.c.count, len(routes)] if refuse else self.c.count
+        choice = self.solve(options, units)
         if choice is None:
-            return sol
-        before = sum(o[r.vehicle_type] for o, r in zip(opts, routes, strict=True))
-        after = sum(o[k] for o, k in zip(opts, choice, strict=True))
-        if after >= before - 1e-9:
-            return sol
-        moved = [Route(k, list(r.nodes)) for r, k in zip(routes, choice, strict=True)]
-        return Solution(moved, set(sol.unassigned))
+            return None
+        after = sum(o[t] for o, t in zip(options, choice, strict=True))
+        if not refuse:
+            moved = [Route(t, list(r.nodes)) for t, r in zip(choice, routes, strict=True)]
+            return after, Solution(moved, set(unassigned))
+        picked = [(t, row.best[t]) for row, t in zip(rows, choice, strict=True)]
+        return after, Solution(
+            [Route(t, list(o.nodes)) for t, o in picked if o.nodes],
+            set(unassigned).union(*(o.refused for _t, o in picked)),
+        )
+
+
+def _by_money(offer: Offer) -> float:
+    return offer.money

@@ -28,8 +28,11 @@ Modules
 ``insertion``    O(1) insertion tests and regret-k repair (reference implementation)
 ``native``       the same repair in Rust (``mobiroute_native.VrpKernel``), every rule included
 ``alns``         adaptive large neighbourhood search with guided ejection
-``fleet``        vehicle type per route as a transportation problem (min-cost flow)
+``fleet``        vehicle type per route, with refusals, as a transportation problem
 ``merge``        two routes onto one vehicle; trips chained through a reload
+``trips``        empty trips offered to the repair, trips cut in two and tidied up
+``reseat``       a left-out order tried in a short route by exact re-sequencing
+``reorder``      orders moved inside a route when waiting is paid for
 ``local_search`` relocate, swap, 2-opt*, 2-opt with time-window segments
 ``setpart``      set partitioning over the route pool (CP-SAT, SCIP, HiGHS, CBC)
 ``prices``       LP duals of that model: the price of an order, the rent of a vehicle type

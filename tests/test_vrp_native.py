@@ -8,7 +8,7 @@ import pytest
 
 from mobiroute.vrp import native
 from mobiroute.vrp.alns import AlnsConfig, solve
-from mobiroute.vrp.generators import cargo_day, random_instance
+from mobiroute.vrp.generators import cargo_day, dc_day, random_instance
 from mobiroute.vrp.insertion import (
     Compiled,
     RouteState,
@@ -19,6 +19,7 @@ from mobiroute.vrp.insertion import (
 )
 from mobiroute.vrp.model import Instance
 from mobiroute.vrp.solution import Solution
+from tests.vrp_oracle import RULES, tiny_day
 
 pytestmark = pytest.mark.skipif(not native.available(), reason="mobiroute_native not built")
 
@@ -263,3 +264,21 @@ def test_kernel_rejects_a_malformed_speed_profile() -> None:
     args[-1] = [([0.0, 0.0], [1.0, 1.0])] + [None] * (c.n_types - 1)  # starts not increasing
     with pytest.raises(ValueError, match="VRP_KERNEL_SHAPE:speed"):
         module.VrpKernel(*args)
+
+
+@pytest.mark.parametrize("rule", RULES)
+def test_alns_runs_are_identical_under_every_rule(rule: str) -> None:
+    for seed in range(12):
+        inst = tiny_day(rule, seed)
+        py = solve(inst, AlnsConfig(backend="python", iterations=40, seed=seed))
+        rs = solve(inst, AlnsConfig(backend="auto", iterations=40, seed=seed))
+        assert py.solution.as_lists() == rs.solution.as_lists(), inst.name
+        assert py.objective == rs.objective, inst.name
+
+
+def test_a_day_of_second_trips_is_the_same_on_both_backends() -> None:
+    inst = dc_day(2, n_stores=16, trips=3, rests=False)
+    py = solve(inst, AlnsConfig(backend="python", iterations=30, seed=3))
+    rs = solve(inst, AlnsConfig(backend="native", iterations=30, seed=3))
+    assert py.solution.as_lists() == rs.solution.as_lists()
+    assert [p.objective for p in py.trace] == [p.objective for p in rs.trace]
