@@ -70,6 +70,8 @@ from __future__ import annotations
 
 import json
 import math
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -179,6 +181,54 @@ def haversine_matrices(
     return mins, km
 
 
+#: Answers of a router or of the proxy before it that a second try may clear.
+_BUSY = frozenset({429, 502, 503, 504})
+#: Seconds before the second and the third try.
+_PAUSES = (0.5, 2.0)
+
+
+def _fetch(request: str | urllib.request.Request, limit: float, router: str) -> bytes:
+    """Body of a router's answer, asked for again while the router is busy.
+
+    A router names the reason of a refusal in the body of its 4xx answer, so
+    that body is read like any other. An error page that is not JSON leaves
+    only its status: ``GEO_OSRM_HTTP_502``.
+    """
+    pauses = iter(_PAUSES)
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=limit) as resp:
+                body: bytes = resp.read()
+                return body
+        except urllib.error.HTTPError as exc:
+            with exc:
+                body = exc.read()
+            pause = next(pauses, None) if exc.code in _BUSY else None
+            if pause is not None:
+                time.sleep(pause)
+                continue
+            try:
+                _answer(body, router)
+            except ValueError:
+                raise ValueError(f"GEO_{router}_HTTP_{exc.code}") from exc
+            return body
+
+
+def _answer(body: bytes, router: str) -> Mapping[str, Any]:
+    """The JSON object a router answered with."""
+    try:
+        data = json.loads(body)
+    except ValueError as exc:
+        raise ValueError(f"GEO_{router}_ANSWER") from exc
+    if not isinstance(data, Mapping):
+        raise ValueError(f"GEO_{router}_ANSWER")
+    return data
+
+
+def _refusal(router: str, code: object, text: object) -> ValueError:
+    return ValueError(f"GEO_{router}_{code}" + (f":{text}" if text else ""))
+
+
 def osrm_source(
     base_url: str,
     *,
@@ -193,14 +243,9 @@ def osrm_source(
     ``--max-table-size`` is 100). ``opener`` replaces the HTTP call in tests.
     """
 
-    def fetch(url: str, limit: float) -> bytes:
-        with urllib.request.urlopen(url, timeout=limit) as resp:
-            body: bytes = resp.read()
-            return body
-
     if urllib.parse.urlsplit(base_url).scheme not in {"http", "https"}:
         raise ValueError("GEO_OSRM_URL_INVALID")
-    get = opener or fetch
+    get = opener or (lambda url, limit: _fetch(url, limit, "OSRM"))
 
     def source(
         points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
@@ -228,17 +273,20 @@ def osrm_source(
                     }
                 )
                 url = f"{base_url.rstrip('/')}/table/v1/{osrm_profile}/{coords}?{query}"
-                data = json.loads(get(url, timeout))
+                data = _answer(get(url, timeout), "OSRM")
                 if data.get("code") != "Ok":
-                    raise ValueError(f"GEO_OSRM_{data.get('code', 'ERROR')}")
-                for a, row in zip(src, data["durations"], strict=True):
-                    for b, value in zip(dst, row, strict=True):
-                        if value is None:
-                            raise ValueError(f"GEO_OSRM_NO_ROUTE:{a}->{b}")
-                        secs[a][b] = float(value)
-                for a, row in zip(src, data["distances"], strict=True):
-                    for b, value in zip(dst, row, strict=True):
-                        metres[a][b] = 0.0 if value is None else float(value)
+                    raise _refusal("OSRM", data.get("code", "ERROR"), data.get("message"))
+                # A drive without a length would cost nothing, so a missing
+                # distance is an error like a missing duration. Servers older
+                # than 5.18 leave the whole table of distances out.
+                for key, out in (("durations", secs), ("distances", metres)):
+                    if key not in data:
+                        raise ValueError(f"GEO_OSRM_ANSWER:{key}")
+                    for a, row in zip(src, data[key], strict=True):
+                        for b, value in zip(dst, row, strict=True):
+                            if value is None:
+                                raise ValueError(f"GEO_OSRM_NO_ROUTE:{a}->{b}")
+                            out[a][b] = float(value)
         mins = tuple(tuple(factor * v / 60.0 for v in row) for row in secs)
         km = tuple(tuple(v / 1000.0 for v in row) for row in metres)
         return mins, km
@@ -356,10 +404,8 @@ def valhalla_source(
         raise ValueError("GEO_VALHALLA_URL_INVALID")
 
     def post(url: str, body: bytes, limit: float) -> bytes:
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=limit) as resp:
-            out: bytes = resp.read()
-            return out
+        head = {"Content-Type": "application/json"}
+        return _fetch(urllib.request.Request(url, data=body, headers=head), limit, "VALHALLA")
 
     send = opener or post
     url = f"{base_url.rstrip('/')}/sources_to_targets"
@@ -384,15 +430,15 @@ def valhalla_source(
                     "costing_options": {costing: dict(opts.get("options", {}))},
                     "units": "kilometers",
                 }
-                data = json.loads(send(url, json.dumps(body).encode(), timeout))
+                data = _answer(send(url, json.dumps(body).encode(), timeout), "VALHALLA")
                 if "error" in data or "error_code" in data:
-                    raise ValueError(f"GEO_VALHALLA_{data.get('error_code', 'ERROR')}")
+                    raise _refusal("VALHALLA", data.get("error_code", "ERROR"), data.get("error"))
                 for a, row in zip(src, _valhalla_rows(data, len(src), len(dst)), strict=True):
                     for b, (seconds, dist) in zip(dst, row, strict=True):
-                        if seconds is None:
+                        if seconds is None or dist is None:
                             raise ValueError(f"GEO_VALHALLA_NO_ROUTE:{a}->{b}")
                         mins[a][b] = float(seconds) / 60.0
-                        km[a][b] = float(dist or 0.0)
+                        km[a][b] = float(dist)
         return tuple(map(tuple, mins)), tuple(map(tuple, km))
 
     return source

@@ -183,6 +183,24 @@ def test_osrm_errors_name_the_problem() -> None:
         geo.osrm_source("http://osrm.test", opener=island)(pts, {})
 
 
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        # A drive of 0 km would be free: the search would send every van there.
+        ({"distances": [[0, None], [900, 0]]}, "GEO_OSRM_NO_ROUTE:0->1"),
+        ({}, "GEO_OSRM_ANSWER:distances"),
+        ([1, 2], "GEO_OSRM_ANSWER"),
+    ],
+)
+def test_osrm_never_turns_a_missing_distance_into_zero(answer: object, code: str) -> None:
+    if isinstance(answer, dict):
+        answer = {"code": "Ok", "durations": [[0, 60], [60, 0]], **answer}
+    body = json.dumps(answer).encode()
+    source = geo.osrm_source("http://osrm.test", opener=lambda url, timeout: body)
+    with pytest.raises(ValueError, match=f"^{code}$"):
+        source([(55.75, 52.40), (55.76, 52.41)], {})
+
+
 @pytest.fixture
 def osrm_server() -> Iterator[tuple[str, list[str]]]:
     """A local HTTP server speaking the straight-line OSRM above."""
@@ -209,6 +227,75 @@ def osrm_server() -> Iterator[tuple[str, list[str]]]:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.fixture
+def scripted_server(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, list[Any], list[str]]]:
+    """A server that answers with the next ``(status, body)`` of a script."""
+    script: list[tuple[int, bytes]] = []
+    calls: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            calls.append(self.path)
+            status, body = script.pop(0)
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(geo, "_PAUSES", (0.0, 0.0))
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", script, calls
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_router_refusal_keeps_its_reason(
+    scripted_server: tuple[str, list[Any], list[str]],
+) -> None:
+    # Both routers explain a 400 in the body; a proxy's error page has no code.
+    url, script, calls = scripted_server
+    pts = [(55.75, 52.40), (55.76, 52.41)]
+    script.append((400, b'{"code": "TooBig", "message": "Too many table coordinates"}'))
+    with pytest.raises(ValueError, match=r"^GEO_OSRM_TooBig:Too many table coordinates$"):
+        geo.osrm_source(url)(pts, {})
+    script.append((400, b'{"error_code": 154, "error": "Path distance exceeds the max"}'))
+    with pytest.raises(ValueError, match=r"^GEO_VALHALLA_154:Path distance exceeds the max$"):
+        geo.valhalla_source(url)(pts, {})
+    script.append((404, b"<html>not found</html>"))
+    with pytest.raises(ValueError, match=r"^GEO_OSRM_HTTP_404$"):
+        geo.osrm_source(url)(pts, {})
+    script.append((200, b"<html>login</html>"))
+    with pytest.raises(ValueError, match=r"^GEO_OSRM_ANSWER$"):
+        geo.osrm_source(url)(pts, {})
+    assert len(calls) == 4  # none of these is worth a second try
+
+
+def test_a_busy_router_is_asked_again(
+    scripted_server: tuple[str, list[Any], list[str]],
+) -> None:
+    url, script, calls = scripted_server
+    pts = [(55.75, 52.40), (55.76, 52.41)]
+    grid = [[0, 60], [120, 0]]
+    good = json.dumps({"code": "Ok", "durations": grid, "distances": grid}).encode()
+    script += [(503, b"busy"), (502, b""), (200, good)]
+    mins, km = geo.osrm_source(url)(pts, {})
+    assert mins == ((0.0, 1.0), (2.0, 0.0)) and km[1][0] == pytest.approx(0.12)
+    script += [(503, b"busy")] * 3
+    with pytest.raises(ValueError, match=r"^GEO_OSRM_HTTP_503$"):
+        geo.osrm_source(url)(pts, {})
+    assert len(calls) == 6
 
 
 def test_load_reads_road_matrices_over_http(
@@ -813,6 +900,13 @@ def test_valhalla_matrices_in_both_answer_shapes() -> None:
 
     with pytest.raises(ValueError, match="GEO_VALHALLA_171"):
         geo.valhalla_source("http://valhalla.test", opener=refuse)(pts, {})
+
+    def no_length(url: str, body: bytes, timeout: float) -> bytes:
+        cell = {"time": 60.0, "distance": None}
+        return json.dumps({"sources_to_targets": [[cell] * 3] * 3}).encode()
+
+    with pytest.raises(ValueError, match="GEO_VALHALLA_NO_ROUTE:0->0"):
+        geo.valhalla_source("http://valhalla.test", opener=no_length)(pts, {})
     with pytest.raises(ValueError, match="GEO_VALHALLA_URL_INVALID"):
         geo.valhalla_source("file:///etc")
 
