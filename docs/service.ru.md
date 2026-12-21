@@ -42,7 +42,7 @@ mobiroute serve --host 0.0.0.0 --port 9000 --max-body 8000000 --max-time-limit 3
 import threading
 from mobiroute.service import make_server
 
-server = make_server(port=0)            # свободный порт
+server = make_server(port=0)  # свободный порт
 threading.Thread(target=server.serve_forever, daemon=True).start()
 print(server.server_port)
 ...
@@ -106,9 +106,9 @@ curl -s http://127.0.0.1:8080/healthz
   200 000 итераций. Если `time_limit` не задан, сервис всё равно
   останавливает поиск на `--max-time-limit`, так что ни один запрос не
   работает без предела.
-* `exact` начинает с плана ALNS (2000 итераций или `iterations`) и
-  передаёт его CP-SAT как тёплый старт; если тёплый прогон ничего не
-  доказал, следует холодный. Каждый прогон получает половину `time_limit`
+* `exact` начинает с лучшего из четырёх планов ALNS (по 2000 итераций или
+  `iterations`) и передаёт его CP-SAT как тёплый старт; если тёплый прогон
+  ничего не доказал, следует холодный. Каждый прогон получает половину `time_limit`
   (60 с или `--max-time-limit`, если он меньше), выбирается самый дешёвый
   проверенный план. Режим рассчитан на малые дни: модель, где больше
   200 000 дуг, отклоняется с кодом `TOO_LARGE:exact`, как и перерывы

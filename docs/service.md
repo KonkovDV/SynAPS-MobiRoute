@@ -41,7 +41,7 @@ bound server that is not yet serving, which is how the tests run it:
 import threading
 from mobiroute.service import make_server
 
-server = make_server(port=0)            # a free port
+server = make_server(port=0)  # a free port
 threading.Thread(target=server.serve_forever, daemon=True).start()
 print(server.server_port)
 ...
@@ -104,11 +104,12 @@ The solvers are those of `vrp-solve`:
   budget": the search runs until the limit, at most 200 000 iterations.
   When no `time_limit` is given, the service still stops the search at
   `--max-time-limit`, so no request runs unbounded.
-* `exact` starts from an ALNS plan (2000 iterations, or `iterations`) and
-  hands it to CP-SAT as a warm start; a cold CP-SAT run follows when the
-  warm one proves nothing. Each run gets half of `time_limit` (60 s, or
-  `--max-time-limit` if lower), and the cheapest verified plan is kept. It
-  is meant for small days: a model of more than 200 000 arcs is refused
+* `exact` starts from the best of four ALNS plans (2000 iterations each, or
+  `iterations`) and hands it to CP-SAT as a warm start; a cold CP-SAT run
+  follows when the warm one proves nothing. Each run gets half of
+  `time_limit` (60 s, or `--max-time-limit` if lower), and the cheapest
+  verified plan is kept. It is meant for small days: a model of more than
+  200 000 arcs is refused
   with `TOO_LARGE:exact`, and so are driver rests, several trips and
   traffic by time of day (`EXACT_REST_RULES_UNSUPPORTED`,
   `EXACT_MULTI_TRIP_UNSUPPORTED`, `EXACT_TIME_DEPENDENT_TRAVEL_UNSUPPORTED`).

@@ -662,8 +662,9 @@ def _vrp_solve(args: argparse.Namespace) -> int:
         run = solve_ortools(inst, time_limit=args.time_limit or 10.0)
         solution, verdict, label = run.solution, run.verdict, f"OR-Tools {run.status}"
     elif solver == "exact":
-        # ALNS start, a warm and a cold deterministic CP-SAT run, the cheapest
-        # verified plan kept: ``mobiroute.vrp.exact.solve_exact_mode``.
+        # The best of four ALNS plans, a warm and a cold deterministic CP-SAT
+        # run, the cheapest verified plan kept:
+        # ``mobiroute.vrp.exact.solve_exact_mode``.
         mode = solve_exact_mode(
             inst, time_limit=args.time_limit or 60.0, iterations=args.iterations, seed=args.seed
         )

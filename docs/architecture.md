@@ -17,7 +17,7 @@ flowchart LR
     R[regret repair<br/>Python reference]
     K[VrpKernel<br/>Rust, same output]
     A[ALNS<br/>ruin · repair · SA · guided ejection]
-    MG[merge<br/>two routes on one vehicle · trip chaining]
+    MG[merge · trips · fleet<br/>two routes on one vehicle · new trips<br/>types and refusals in one assignment]
     LS[local_search<br/>TW segments · 2-opt* · 2-opt]
     SP[setpart<br/>route pool · CP-SAT / MIP]
     TR[traffic<br/>speeds by time of day]
@@ -61,12 +61,12 @@ flowchart LR
 
 | Package | Role |
 | --- | --- |
-| `vrp` | rich VRP engine: model (rests, reload stops, speed profiles), readers, input in coordinates with offline or OSRM matrices, constant-time insertion tests, ALNS, merge operator, VRPTW local search, exact re-sequencing of short routes, set partitioning and its LP duals (order prices, vehicle rents), exact CP-SAT, OR-Tools baseline, lateness, live dispatch with drivers' breaks, verifier, route sheets, fleet indicators, SVG |
+| `vrp` | rich VRP engine: model (rests, reload stops, speed profiles), readers, input in coordinates with offline or OSRM matrices, constant-time insertion tests, ALNS, a new trip as a place for an order, merges that may free a busy vehicle, vehicle types and refusals chosen in one assignment, moves inside a route when waiting is paid, VRPTW local search, exact re-sequencing of short routes, set partitioning and its LP duals (order prices, vehicle rents), exact CP-SAT, OR-Tools baseline, lateness, live dispatch with drivers' breaks, verifier, route sheets, fleet indicators, SVG |
 | `benchmarks` | Cordeau (2006) as published: exact CP-SAT and MIP on SCIP/HiGHS/CBC, LP bound, Bellman-Ford verifier; a check that keeps non-comparable gaps out of reports |
 | `domain`, `solvers`, `dispatch`, `validation` | paratransit DARP kernel ([darp-kernel.md](darp-kernel.md)) |
 | `adapters` | synthetic paratransit days, Cordeau adapter, fingerprints |
 | `reporting` | JSON, Markdown, CSV, SVG |
-| `native/mobiroute_native` | Rust (PyO3): `VrpKernel` for the rich VRP (rests whole or split, reloads, rush hours), `InsertionEngine` for the paratransit kernel |
+| `native/mobiroute_native` | Rust (PyO3): `VrpKernel` for the rich VRP (rests whole or split, reloads, rush hours), the assignment of vehicle types, `InsertionEngine` for the paratransit kernel |
 
 ## Design decisions
 
@@ -88,9 +88,9 @@ path cannot drift from the specification.
 ### Heuristic first, proof second, both reproducible
 
 For small instances
-`vrp-solve --solver exact` gives CP-SAT the ALNS plan as a hint and adds a
-cold run when the warm one proves nothing; the cheapest verified plan wins.
-Both runs stop on CP-SAT's deterministic time with one interleaved search,
+`vrp-solve --solver exact` gives CP-SAT the best of four ALNS plans as a hint
+and adds a cold run when the warm one proves nothing; the cheapest verified
+plan wins. Both runs stop on CP-SAT's deterministic time with one interleaved search,
 so a result repeats on another machine, which a wall-clock limit cannot
 promise. The pattern comes from the SynAPS scheduling core (its ADR on
 strict determinism).

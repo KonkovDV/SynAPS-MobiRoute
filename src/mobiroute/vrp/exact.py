@@ -422,6 +422,13 @@ def _add_hint(
     return count
 
 
+#: ALNS searches the exact mode takes its start from. On the 14-order days of
+#: ``docs/benchmarks/warm-start.md`` one search ends at the best known plan in
+#: 78% of runs and was once 30% dearer; the best of four in 88%, never more
+#: than 2% dearer.
+START_RUNS = 4
+
+
 @dataclass(frozen=True, slots=True)
 class ExactMode:
     """The plan ``solve_exact_mode`` kept, its verdict and where it came from."""
@@ -460,18 +467,22 @@ def solve_exact_mode(
 ) -> ExactMode:
     """The exact mode of ``vrp-solve``, ``vrp-compare`` and the HTTP service.
 
-    As in the SynAPS core: ALNS (``iterations``, default 2000) gives CP-SAT a
-    plan to start from, and that plan stays among the candidates, so by the
-    search objective the answer is never worse than the heuristic one. A cold
-    run gets the other half of ``time_limit`` when the warm run does not prove
-    the optimum, because a hint can also hold the search near itself. Both
-    runs are deterministic: the same input gives the same plan on any machine.
-    The plan with the lowest search objective among the verified ones is kept.
+    As in the SynAPS core: ALNS gives CP-SAT a plan to start from, and that
+    plan stays among the candidates, so by the search objective the answer is
+    never worse than the heuristic one. The start is the best of
+    ``START_RUNS`` searches of ``iterations`` each (default 2000) with seeds
+    from ``seed`` on: on a small day a search takes a fraction of a second,
+    and now and then one settles far from the best plan. A cold run gets the
+    other half of ``time_limit`` when the warm run does not prove the optimum,
+    because a hint can also hold the search near itself. Both runs are
+    deterministic: the same input gives the same plan on any machine. The plan
+    with the lowest search objective among the verified ones is kept.
 
-    ``start_time_limit`` also stops the ALNS start at that many seconds, a
-    safety for a service that takes ``iterations`` from its clients. A start
-    that comes near it cools faster, and then its plan depends on the
-    machine's speed; without it the whole mode repeats on any machine.
+    ``start_time_limit`` also stops the ALNS start at that many seconds,
+    shared by its searches: a safety for a service that takes ``iterations``
+    from its clients. A search that comes near its share cools faster, and
+    then its plan depends on the machine's speed; without it the whole mode
+    repeats on any machine.
 
     Rules the CP-SAT model leaves out are refused with a code before any
     search (see :mod:`mobiroute.vrp.method` for the choice that avoids them).
@@ -482,13 +493,21 @@ def solve_exact_mode(
     if inst.time_cost != "operating":
         raise ValueError("EXACT_DUTY_TIME_COST_UNSUPPORTED")
     budget = time_limit / 2
-    start = solve(
-        inst,
-        AlnsConfig(
-            iterations=2000 if iterations is None else iterations,
-            time_limit=start_time_limit,
-            seed=seed,
-        ),
+    share = None if start_time_limit is None else start_time_limit / START_RUNS
+    starts = [
+        solve(
+            inst,
+            AlnsConfig(
+                iterations=2000 if iterations is None else iterations,
+                time_limit=share,
+                seed=(seed + k) % 2**64,
+            ),
+        )
+        for k in range(START_RUNS)
+    ]
+    start = min(
+        starts,
+        key=lambda run: (not run.verdict.feasible, search_objective(inst, run.solution)),
     )
     hint = start.solution if start.verdict.feasible else None
     runs = [("warm", solve_exact(inst, time_limit=budget, hint=hint, deterministic=True))]

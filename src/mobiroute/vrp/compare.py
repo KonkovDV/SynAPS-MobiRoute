@@ -600,9 +600,9 @@ def compare(
     ``time_limit`` is the budget of every method on every day: ALNS runs
     until it, or until ``iterations`` when given; OR-Tools uses it as its
     wall-clock limit; the exact method splits it between a warm and a cold
-    CP-SAT run after an ALNS start of ``iterations`` (default 2000), and
-    skips days of more than ``exact_cap`` orders. ``progress`` is called
-    with each run as it is done.
+    CP-SAT run after an ALNS start (the best of four searches of
+    ``iterations`` each, default 2000), and skips days of more than
+    ``exact_cap`` orders. ``progress`` is called with each run as it is done.
     """
     outside = dict(external or {})
     _check(days, methods, outside, time_limit, iterations, seed, exact_cap)

@@ -84,8 +84,8 @@ MAX_ITERATIONS = 200_000
 #: days, so this keeps one request under a gigabyte.
 EXACT_MAX_ARCS = 200_000
 #: The defaults of ``vrp-solve``: the seed, the ALNS iterations of a run
-#: without a time limit, the budget of ``exact`` and the iterations of the
-#: ALNS plan it starts from.
+#: without a time limit, the budget of ``exact`` and the iterations of each
+#: ALNS search it starts from.
 DEFAULT_SEED = 7
 ALNS_ITERATIONS = 5000
 EXACT_TIME_LIMIT = 60.0
@@ -251,14 +251,14 @@ def solve_instance(
     gives the same plan.
 
     ``exact`` is :func:`~mobiroute.vrp.exact.solve_exact_mode`, the mode
-    ``vrp-solve --solver exact`` runs: CP-SAT starts from an ALNS plan
-    (``iterations``, 2000 by default), and a cold run follows when the warm
-    one does not prove the optimum. Each run gets half of ``time_limit``
+    ``vrp-solve --solver exact`` runs: CP-SAT starts from the best of four
+    ALNS plans (``iterations`` each, 2000 by default), and a cold run follows
+    when the warm one does not prove the optimum. Each run gets half of ``time_limit``
     (60 s by default) in the deterministic mode of CP-SAT, so it repeats on
     any machine; its wall-clock safety is the run's whole share times two,
     so a slow machine can take twice ``time_limit``. The cheapest verified
     plan is kept. The ALNS start stops at ``time_limit`` too, as a safety:
-    on the small days ``exact`` is for, 2000 iterations take a second or two.
+    on the small days ``exact`` is for, it takes a second or two.
     The label names the method in ``lang``.
     """
     ru = lang == "ru"

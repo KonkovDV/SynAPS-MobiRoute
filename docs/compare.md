@@ -22,7 +22,7 @@ the two were equally good.
     uses the whole time limit;
   * `ortools`: the OR-Tools Routing baseline with the time limit as its
     wall-clock budget;
-  * `exact`: CP-SAT warm-started from an ALNS plan, as
+  * `exact`: CP-SAT warm-started from the best of four ALNS plans, as
     `vrp-solve --solver exact` runs it: a deterministic warm run on half of
     the time limit, a cold run on the other half when the warm one does not
     prove optimality, and the verified plan with the lowest search objective

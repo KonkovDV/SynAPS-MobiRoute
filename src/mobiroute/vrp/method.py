@@ -11,10 +11,10 @@ the same decision from here, so a day gets the same method whichever way it
 arrives.
 
 Evidence for the thresholds: at 8 orders CP-SAT proves the optimum on 40 of
-40 random instances in 1.2 s on average; at 14 orders proofs are rare in
-20 s, but the exact mode reaches the best known value on 20 of 20 against 17
-of 20 for ALNS alone (``docs/benchmarks/exact-vs-alns.md``,
-``docs/benchmarks/warm-start.md``).
+40 random instances in under two seconds on average; at 14 orders proofs are
+rare in 20 s, and the exact mode is worth its time for its start, the best of
+four ALNS runs, which misses the best known plan far less often than one run
+(``docs/benchmarks/exact-vs-alns.md``, ``docs/benchmarks/warm-start.md``).
 """
 
 from __future__ import annotations

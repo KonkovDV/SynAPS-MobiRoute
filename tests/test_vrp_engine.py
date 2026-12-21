@@ -11,7 +11,7 @@ import pytest
 
 from mobiroute.cli import main
 from mobiroute.vrp.alns import AlnsConfig, search_objective, solve
-from mobiroute.vrp.exact import solve_exact
+from mobiroute.vrp.exact import START_RUNS, solve_exact, solve_exact_mode
 from mobiroute.vrp.generators import cargo_day, plant_day, random_instance, shuttle_day
 from mobiroute.vrp.io import (
     instance_from_json,
@@ -238,6 +238,18 @@ def test_warm_start_hands_cp_sat_the_heuristic_plan() -> None:
     assert warm.hinted > 0 and cold.hinted == 0
     assert warm.status in ("OPTIMAL", "FEASIBLE") and warm.verdict.feasible
     assert search_objective(inst, warm.solution) <= search_objective(inst, heur.solution) + 1e-6
+
+
+def test_the_exact_mode_starts_from_the_best_of_several_searches() -> None:
+    # The search with seed 0 settles 27% above the plan seed 1 finds.
+    inst = random_instance(2000, n_requests=14, n_types=2, ride_share=0.4, penalty=1000.0)
+    runs = [solve(inst, AlnsConfig(iterations=500, seed=seed)) for seed in range(START_RUNS)]
+    objectives = [search_objective(inst, run.solution) for run in runs]
+    assert objectives[0] > 1.2 * min(objectives)
+    # No time for CP-SAT to improve on it: what comes back is the start.
+    mode = solve_exact_mode(inst, time_limit=0.02, iterations=500, seed=0)
+    assert mode.verdict.feasible
+    assert search_objective(inst, mode.solution) <= min(objectives) + 1e-6
 
 
 def test_a_deterministic_run_repeats_itself() -> None:
