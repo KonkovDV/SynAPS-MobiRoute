@@ -15,7 +15,7 @@ python -m maturin develop --release --manifest-path native/mobiroute_native/Carg
 ```bash
 ruff check . && ruff format --check .
 mypy && mypy --strict benchmark/*.py examples/*.py
-pytest                       # fast suite; exact MIP proofs: pytest -m slow
+pytest -n auto               # fast suite on every core; exact MIP proofs: pytest -m slow
 cargo fmt --manifest-path native/mobiroute_native/Cargo.toml -- --check
 cargo clippy --manifest-path native/mobiroute_native/Cargo.toml --release -- -D warnings
 ```

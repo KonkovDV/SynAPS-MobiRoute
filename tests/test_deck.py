@@ -77,7 +77,9 @@ def test_deck_facts_match_the_data_and_the_package() -> None:
         exact["alns_matches_optimum"],
     )
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert f"{f['tests']['fast_suite']} тест" in readme
+    published = re.search(r"(\d+) тест", readme)
+    assert published is not None
+    assert f["tests"]["fast_suite_over"] <= int(published[1])
 
 
 def test_slides_carry_the_key_numbers_and_no_overclaims() -> None:
@@ -88,7 +90,7 @@ def test_slides_carry_the_key_numbers_and_no_overclaims() -> None:
         text = " ".join(slides).lower()
         assert str(f["instances"]) in slides[1]
         assert re.search(r"\b40 (?:из|of) 40\b", slides[1])
-        suite = f"{f['tests']['fast_suite']:,}".replace(",", "," if lang == "en" else "")
+        suite = f"{f['tests']['fast_suite_over']:,}".replace(",", "," if lang == "en" else "")
         assert any(suite in slide for slide in slides)
         for phrase in BANNED:
             assert phrase.lower() not in text, (lang, phrase)

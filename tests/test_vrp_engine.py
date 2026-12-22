@@ -252,8 +252,10 @@ def test_the_exact_mode_starts_from_the_best_of_several_searches() -> None:
     assert search_objective(inst, mode.solution) <= min(objectives) + 1e-6
 
 
-def test_a_deterministic_run_repeats_itself() -> None:
+def test_a_deterministic_run_repeats_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     """Deterministic time, not the wall clock, ends the run: same plan twice."""
+    # On a busy machine the two-second safety would end the run first.
+    monkeypatch.setattr("mobiroute.vrp.exact.WALL_SAFETY", 60.0)
     inst = random_instance(2000, n_requests=14, n_types=2, ride_share=0.4, penalty=1000.0)
     runs = [solve_exact(inst, time_limit=1.0, workers=4, deterministic=True) for _ in range(2)]
     assert all(run.reproducible for run in runs)

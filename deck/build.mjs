@@ -1484,12 +1484,12 @@ class Deck {
           "README, Tests and code quality · benchmark/mutation_smoke.py, benchmark/fuzz_differential.py",
         ),
         notes: t(
-          `Каждая таблица в документации написана скриптом из каталога benchmark, и повторный прогон с тем же зерном даёт те же стоимости. Тестов ${q.fast_suite}, из них ${q.hypothesis} — свойства на Hypothesis, покрытие ${q.coverage_pct}%. Тесты ловят все ${q.mutations} намеренно внесённых ошибок. Отдельные тесты сверяют тексты с данными: число эталонов на сайте — с файлами, число тестов в README — с набором, а громкие обещания об оптимуме и экономии без доказательства в README и на сайт не пройдут.`,
-          `Every table in the documentation is written by a script in benchmark, and a re-run with the same seed gives the same costs. There are ${q.fast_suite} tests, ${q.hypothesis} of them Hypothesis properties, with ${q.coverage_pct}% coverage. The tests catch all ${q.mutations} deliberately planted bugs. Separate tests hold the texts to the data: the instance count on the site to the files, the test count in the README to the suite, and loud promises of optimality or savings without proof never reach the README or the site.`,
+          `Каждая таблица в документации написана скриптом из каталога benchmark, и повторный прогон с тем же зерном даёт те же стоимости. Тестов больше ${n(q.fast_suite_over)}, из них ${q.hypothesis} — свойства на Hypothesis, покрытие ${q.coverage_pct}%. Тесты ловят все ${q.mutations} намеренно внесённых ошибок. Отдельные тесты сверяют тексты с данными: число эталонов на сайте — с файлами, число тестов в README — с набором, а громкие обещания об оптимуме и экономии без доказательства в README и на сайт не пройдут.`,
+          `Every table in the documentation is written by a script in benchmark, and a re-run with the same seed gives the same costs. There are over ${n(q.fast_suite_over)} tests, ${q.hypothesis} of them Hypothesis properties, with ${q.coverage_pct}% coverage. The tests catch all ${q.mutations} deliberately planted bugs. Separate tests hold the texts to the data: the instance count on the site to the files, the test count in the README to the suite, and loud promises of optimality or savings without proof never reach the README or the site.`,
         ),
       });
       const tiles = [
-        { value: n(q.fast_suite), label: t(`${plural(q.fast_suite, "тест", "теста", "тестов")} в быстром наборе, из них ${q.hypothesis} — свойства на Hypothesis`, `tests in the fast suite, ${q.hypothesis} of them Hypothesis properties`) },
+        { value: `${n(q.fast_suite_over)}+`, label: t(`тестов в быстром наборе, из них ${q.hypothesis} — свойства на Hypothesis`, `tests in the fast suite, ${q.hypothesis} of them Hypothesis properties`) },
         { value: `${q.coverage_pct}%`, label: t("покрытие кода тестами", "code coverage") },
         { value: t(`${q.mutations} из ${q.mutations}`, `${q.mutations} of ${q.mutations}`), label: t("намеренно внесённых ошибок ловят тесты", "deliberately planted bugs caught by the tests") },
         {

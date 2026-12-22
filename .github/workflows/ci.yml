@@ -62,7 +62,9 @@ jobs:
           python -m maturin build --manifest-path native/mobiroute_native/Cargo.toml --release --out native-dist
           python -m pip install --force-reinstall native-dist/*.whl
       - name: Pytest
-        run: pytest --cov=mobiroute --cov-report=term-missing
+        env:
+          COVERAGE_CORE: sysmon # sys.monitoring: a line is counted once, then costs nothing
+        run: pytest -n auto --cov=mobiroute --cov-report=term-missing
       - name: CLI smoke
         run: |
           mobiroute generate --mode tiny --seed 42 --out /tmp/tiny.json
@@ -95,7 +97,7 @@ jobs:
       - name: VRP tests on the Python reference
         env:
           MOBIROUTE_DISABLE_NATIVE: "1"
-        run: pytest -q tests/test_vrp_insertion.py tests/test_vrp_engine.py tests/test_vrp_native.py tests/test_vrp_rules.py tests/test_vrp_prices.py
+        run: pytest -q -n auto tests/test_vrp_insertion.py tests/test_vrp_engine.py tests/test_vrp_native.py tests/test_vrp_rules.py tests/test_vrp_prices.py
 
   typecheck:
     runs-on: ubuntu-latest

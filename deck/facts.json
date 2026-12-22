@@ -32,7 +32,7 @@
     "effect_model": {"value": {"vehicles": 150, "shifts": 2, "days": 247, "km_per_shift": 69.3}, "source": "docs/kamaz.md"},
     "chelny": {"value": {"orders": 45, "vehicles": 7, "hired": 1, "distance_km": 319.2, "empty_km": 69.1, "beta_pct": 78.3, "lemma_hours": 15.2, "plan_rub": 26501, "lp_rub": 26305, "gap_pct": 0.7, "pool": 2245, "rent_van": 1460, "rent_truck": 5407, "resolved_van": 140, "resolved_truck": 5175}, "source": "site/data/route-sheets.json, site/data/prices.json"},
     "plant_day": {"value": {"during_day": 134, "morning": 138, "orders": 140, "km_during_day": 611.3, "km_morning": 425.2}, "source": "docs/reading.md"},
-    "tests": {"value": {"fast_suite": 1160, "hypothesis": 17, "coverage_pct": 93, "mutations": 12}, "source": "README.md; tests/test_claims.py checks the count"},
+    "tests": {"value": {"fast_suite_over": 1100, "hypothesis": 17, "coverage_pct": 93, "mutations": 12}, "source": "README.md; tests/test_claims.py checks the count there, the slides give a round number below it"},
     "pilot": {"value": {"weeks": 2, "days": 20, "shadow_weeks": [4, 6], "sigma_pct": 8, "delta_pct": 5}, "source": "docs/kamaz.md#пилот"},
     "auto_exact_orders": {"value": 16, "source": "README.md, docs/reading.md"},
     "auto_budget_s": {"value": 10, "source": "README.md, docs/reading.md"},

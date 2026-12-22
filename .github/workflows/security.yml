@@ -28,17 +28,25 @@ jobs:
 
   rust-dependencies:
     runs-on: ubuntu-latest
+    env:
+      CARGO_AUDIT_VERSION: "0.22.2"
+      # sha256 of cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz.
+      CARGO_AUDIT_SHA256: "7fb9497f8594b389e5fce5ef9b92db08432996895b2e0c5a0167a69ed445c428"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-      - name: Audit Cargo.lock (RustSec)
+      # The release build of the same project: compiling it took three minutes.
+      - name: Install cargo-audit (pinned sha256)
         run: |
-          cargo install cargo-audit --locked
-          cargo audit --file native/mobiroute_native/Cargo.lock
+          set -euo pipefail
+          name="cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}"
+          base="https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}"
+          curl -sSfLO "${base}/${name}.tgz"
+          echo "${CARGO_AUDIT_SHA256}  ${name}.tgz" | sha256sum -c -
+          tar xzf "${name}.tgz" --strip-components=1 "${name}/cargo-audit"
+      - name: Audit Cargo.lock (RustSec)
+        run: ./cargo-audit audit --file native/mobiroute_native/Cargo.lock
 
   secrets:
     runs-on: ubuntu-latest

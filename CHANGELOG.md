@@ -308,6 +308,12 @@
   away uncommitted edits.
 
 ### Changed
+- The checks on GitHub do less work. The tests run in as many processes as the
+  runner has cores and count coverage through `sys.monitoring`, which measures a
+  line once; `cargo-audit` comes as the release build of the project, pinned by
+  its sha256, instead of three minutes of compiling it for a check of seconds.
+  The slides give a round number of tests ("1100+"), so a new test no longer
+  makes the presentation wrong.
 - README: «Ограничения» and «Limitations» are now «Область применения» and
   «Scope», with the roadmap in `docs/comparison.md` linked. The slides, the
   site and both READMEs lead with what the engine does and name the rest as
