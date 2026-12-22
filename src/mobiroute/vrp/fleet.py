@@ -55,18 +55,23 @@ RouteCheck = Callable[[int, list[int]], bool]
 Assignment = Callable[[Sequence[dict[int, float]], Sequence[int]], "list[int] | None"]
 
 
-def route_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
-    """What the search pays for this route on type ``t`` (fee, arcs, service).
-
-    With ``time_cost == "duty"`` the waiting of the shortest schedule is
-    added at the time rate, so the plan is priced as ``evaluate`` prices it.
-    """
+def road_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
+    """Fee, arcs and service of this route on type ``t``: its price before any waiting."""
     cost = c.cost[t]
     seq = [c.start[t], *nodes, c.end[t]]
     total = c.open_cost[t]
     for a, b in pairwise(seq):
         total += cost[a][b]
-    total += c.svc_rate[t] * sum(c.s[n] for n in nodes)
+    return total + c.svc_rate[t] * sum(c.s[n] for n in nodes)
+
+
+def route_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
+    """What the search pays for this route on type ``t``.
+
+    With ``time_cost == "duty"`` the waiting of the shortest schedule is
+    added at the time rate, so the plan is priced as ``evaluate`` prices it.
+    """
+    total = road_money(c, t, nodes)
     if c.inst.time_cost == "duty" and nodes:
         key = (t, tuple(nodes))
         extra = c.duty_extra.get(key)

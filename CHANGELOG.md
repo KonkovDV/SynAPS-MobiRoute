@@ -3,6 +3,20 @@
 ## Unreleased
 
 ### Added
+- The price of a promised time. A finished plan now says what an order costs in
+  every window it could be promised, without planning again
+  (`vrp/promise.py`): a place in a route gives one interval of possible
+  service starts, so one scan prices all windows at once, 0.2 ms for an order
+  of a 45-order day. And it says which promises to move
+  (`vrp/bundles.py`): sets of customers who, if all of them take another hour,
+  make a vehicle unnecessary. On a well-planned day a single move is worth
+  next to nothing; the money is in the sets. Routes seen by a search that may
+  break windows at a price go into the set-partitioning model, which picks the
+  best plan at several prices of consent. The discounts, the odds and the
+  order of the calls follow from one number per customer, learned from
+  answers (`vrp/consent.py`); what a set is worth at most does not depend on
+  it. Checked against an enumeration of every insertion on days of nine kinds,
+  and every plan by the verifier.
 - A road matrix is asked for by place, not by stop. A supplier or a dock comes
   up in many orders, and every stop there was a row and a column of its own:
   200 orders from one warehouse made a table of 401 points, now of 201 places,

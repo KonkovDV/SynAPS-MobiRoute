@@ -27,6 +27,7 @@ from __future__ import annotations
 import bisect
 import math
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from mobiroute.vrp.model import SpeedProfile
@@ -227,6 +228,73 @@ def route_ok(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
         return True
     latest = backward(speed, seq, lim, c.s, time)[0]
     return first_within(speed, seq, c.t_min[t], latest, cap, c.e, c.s, time) is not None
+
+
+def start_ranges(c: Compiled, t: int, nodes: Sequence[int], k: int) -> list[tuple[float, float]]:
+    """Every moment the service at ``nodes[k]`` may start in a schedule of the route.
+
+    Without a shift cap this is one interval, from the earliest to the latest
+    start. With a cap the moment ``x`` is possible iff the earliest return
+    ``R(x)`` and the latest departure ``D(x)`` are at most the cap apart. Both
+    never fall and are linear between finitely many bends, but in traffic
+    their difference may dip more than once, so the moments can form several
+    intervals: a round trip may fit before the rush hour and after it.
+    """
+    speed = c.speed[t]
+    assert speed is not None
+    seq = [c.start[t], *nodes, c.end[t]]
+    time = c.time[t]
+    lim = [c.l[node] for node in seq]
+    lim[0] = c.start_lim[t]
+    lim[-1] = c.end_lim[t]
+    begin = forward(speed, seq, c.t_min[t], c.e, c.s, time)
+    if any(b > hi + EPS for b, hi in zip(begin, lim, strict=True)):
+        return []
+    u = k + 1
+    first, last = begin[u], max(begin[u], backward(speed, seq, lim, c.s, time)[u])
+    cap = c.max_dur[t]
+    if cap == math.inf:
+        return [(first, last)]
+    head, tail = seq[: u + 1], seq[u:]
+
+    def back(x: float) -> float:
+        return forward(speed, tail, x, c.e, c.s, time)[-1]
+
+    def away(x: float) -> float:
+        return backward(speed, head, [*lim[:u], x], c.s, time)[0]
+
+    if back(last) - away(first) <= cap + EPS:
+        return [(first, last)]
+    if back(first) - away(last) > cap + EPS:
+        return []
+    # Between two neighbouring bends the length of the day is linear in x.
+    leave = [*duration_candidates(speed, head, c.e, c.s, time), away(math.inf)]
+    bends = [forward(speed, head, x, c.e, c.s, time)[-1] for x in leave if math.isfinite(x)]
+    bends += duration_candidates(speed, tail, c.e, c.s, time)
+    marks = [first, *sorted(x for x in set(bends) if first < x < last), last]
+    found: list[tuple[float, float]] = []
+
+    def add(lo: float, hi: float) -> None:
+        if found and lo <= found[-1][1] + EPS:
+            found[-1] = (found[-1][0], max(found[-1][1], hi))
+        else:
+            found.append((lo, hi))
+
+    for lo, hi in pairwise(marks):
+        if hi - lo > EPS:
+            a, b = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+            over_a, over_b = back(a) - away(a) - cap, back(b) - away(b) - cap
+            slope = (over_b - over_a) / (b - a)
+            at_lo, at_hi = over_a - slope * (a - lo), over_b + slope * (hi - b)
+            if min(at_lo, at_hi) <= EPS:
+                add(
+                    lo if at_lo <= EPS else lo - at_lo / slope,
+                    hi if at_hi <= EPS else hi - at_hi / slope,
+                )
+        # Where a vehicle would wait for a window, the latest departure jumps.
+        if back(hi) - away(hi) <= cap + EPS:
+            add(hi, hi)
+    return found
 
 
 def candidates(

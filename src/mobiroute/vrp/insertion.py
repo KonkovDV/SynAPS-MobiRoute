@@ -54,7 +54,7 @@ operation for operation, and the parity tests hold both to identical output.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 from mobiroute.vrp import traffic
 from mobiroute.vrp.model import Instance
@@ -495,25 +495,21 @@ def _min_duration_ok(
     return duration <= c.max_dur[t] + EPS
 
 
-def exact_feasible(
-    c: Compiled,
-    t: int,
-    nodes: Sequence[int],
-    *,
-    rest_arc: int = -1,
-    rest: float = 0.0,
-    first_arc: int = -1,
-    first: float = 0.0,
-) -> bool:
-    """Exact timing test of a fixed sequence, ride and shift limits included.
+#: Where a route takes its driver's break: ``(gap, minutes, gap of the first
+#: part, its minutes)``, gaps counted from the start depot, ``-1`` for none.
+Rest = tuple[int, float, int, float]
+NO_REST: Rest = (-1, 0.0, -1, 0.0)
+Arcs = tuple[list[int], list[int], list[float]]
+
+
+def _route_graph(c: Compiled, t: int, nodes: Sequence[int], rests: Rest) -> Arcs:
+    """Tails, heads and weights of the constraints on a fixed sequence.
 
     Same constraint graph as :func:`mobiroute.vrp.schedule.route_arcs`, kept
-    in three flat lists instead of labelled objects: Bellman-Ford from the
-    zero clock over arcs relaxed head to tail, so travel arcs in route order
-    settle the earliest schedule in one pass and the loop usually stops after
-    two or three. A negative cycle means no schedule exists. ``rest_arc``
-    lengthens one travel constraint by ``rest`` minutes (a driver's rest).
+    in three flat lists instead of labelled objects. ``rests`` lengthens the
+    travel constraints of the gaps that hold the driver's break.
     """
+    rest_arc, rest, first_arc, first = rests
     seq = [c.start[t], *nodes, c.end[t]]
     m = len(seq)
     z = m
@@ -562,9 +558,29 @@ def exact_feasible(
         tails.append(0)
         heads.append(last)
         weights.append(c.max_dur[t])
-    n_vertices = m + 1
+    return tails, heads, weights
+
+
+def exact_feasible(c: Compiled, t: int, nodes: Sequence[int], rests: Rest = NO_REST) -> bool:
+    """Exact timing test of a fixed sequence, ride and shift limits included.
+
+    Bellman-Ford from the zero clock over arcs relaxed head to tail, so
+    travel arcs in route order settle the earliest schedule in one pass and
+    the loop usually stops after two or three. A negative cycle means no
+    schedule exists.
+    """
+    z = len(nodes) + 2
+    return _distances_to(z, z + 1, _route_graph(c, t, nodes, rests)) is not None
+
+
+def _distances_to(root: int, n_vertices: int, arcs: Arcs) -> list[float] | None:
+    """Shortest paths to ``root``, or ``None`` if the constraints clash.
+
+    To the zero clock they are minus the earliest service starts.
+    """
+    tails, heads, weights = arcs
     dist = [math.inf] * n_vertices
-    dist[z] = 0.0
+    dist[root] = 0.0
     n_arcs = len(tails)
     for _ in range(n_vertices - 1):
         changed = False
@@ -574,8 +590,118 @@ def exact_feasible(
                 dist[tails[x]] = cand
                 changed = True
         if not changed:
-            return True
-    return all(dist[heads[x]] + weights[x] >= dist[tails[x]] - TIME_EPS for x in range(n_arcs))
+            return dist
+    if all(dist[heads[x]] + weights[x] >= dist[tails[x]] - TIME_EPS for x in range(n_arcs)):
+        return dist
+    return None
+
+
+def start_range(
+    c: Compiled, t: int, nodes: Sequence[int], k: int, rests: Rest = NO_REST
+) -> tuple[float, float] | None:
+    """Earliest and latest service start at ``nodes[k]`` over all schedules of the route.
+
+    The schedules of a fixed sequence are the solutions of a system of
+    difference constraints, a convex set, so every moment between the two is
+    the start of some schedule as well. ``None`` if there is no schedule.
+    """
+    z = len(nodes) + 2
+    tails, heads, weights = arcs = _route_graph(c, t, nodes, rests)
+    early = _distances_to(z, z + 1, arcs)
+    if early is None:
+        return None
+    late = _distances_to(z, z + 1, (heads[::-1], tails[::-1], weights[::-1]))
+    assert late is not None
+    return -early[k + 1], late[k + 1]
+
+
+def placed_range(
+    c: Compiled, st: RouteState, r: int, u: int, i: int, j: int
+) -> tuple[float, float] | None:
+    """:func:`start_range` of stop ``u`` once ``r`` is inserted at ``(i, j)``, from the route state.
+
+    For routes without a break, a ride limit or traffic. The day of a
+    schedule that serves ``u`` at the moment ``x`` lasts ``max(G, A - L,
+    A + H_u - x, x + R_u - L)`` minutes: ``G`` is the driving and service
+    time, ``A`` the earliest return and ``L`` the latest departure that the
+    windows of the other stops allow, ``H_u`` and ``R_u`` the time before and
+    after the start at ``u``. The shift cap therefore cuts ``x`` on both
+    sides, and everything but the push through the stops between ``i`` and
+    ``j`` comes from the extrema the state keeps.
+    """
+    t = st.t
+    time, s, e, lat, h = c.time[t], c.s, c.e, c.l, st.h
+    seq, cap = st.seq, c.max_dur[t]
+    a, b = seq[i], seq[i + 1]
+    p, d = c.pick[r], c.deliv[r]
+    if p < 0 or d < 0:
+        to_u = h[i] + s[a] + time[a][u]
+        after = s[u] + time[u][b] + (st.g_total - h[i + 1])
+        arr = st.begin[i] + s[a] + time[a][u]
+        first = arr if arr > e[u] else e[u]
+        back = st.late[i + 1] - time[u][b] - s[u]
+        last = back if back < lat[u] else lat[u]
+        delta = to_u + after - st.g_total
+        home = max(st.a_pre[i] + delta, st.a_suf[i + 1])
+        out = min(st.lm_pre[i], st.lm_suf[i + 1] - delta)
+    else:
+        to_p = h[i] + s[a] + time[a][p]
+        arr = st.begin[i] + s[a] + time[a][p]
+        first = arr if arr > e[p] else e[p]
+        last_p = lat[p]
+        at, prev = to_p, p  # the pure time to the last stop passed
+        now = first
+        mid_home, mid_out = NEG_INF, math.inf
+        for k in range(i + 1, j + 1):
+            node = seq[k]
+            at += s[prev] + time[prev][node]
+            now = max(now + s[prev] + time[prev][node], e[node])
+            last_p = min(last_p, lat[node] - (at - to_p))
+            mid_home = max(mid_home, e[node] - at)
+            mid_out = min(mid_out, lat[node] - at)
+            prev = node
+        nx = seq[j + 1]
+        to_d = at + s[prev] + time[prev][d]
+        now = max(now + s[prev] + time[prev][d], e[d])
+        last = min(lat[d], st.late[j + 1] - time[d][nx] - s[d])
+        whole = to_d + s[d] + time[d][nx] + (st.g_total - h[j + 1])
+        delta = whole - st.g_total
+        other, to_other = (p, to_p) if u == d else (d, to_d)
+        home = max(
+            st.a_pre[i] + delta, mid_home + whole, st.a_suf[j + 1], e[other] + whole - to_other
+        )
+        out = min(st.lm_pre[i], mid_out, st.lm_suf[j + 1] - delta, lat[other] - to_other)
+        if u == d:
+            first, to_u = now, to_d
+        else:
+            last, to_u = min(last_p, last - (to_d - to_p)), to_p
+        after = whole - to_u
+    if cap < math.inf:
+        if to_u + after > cap + EPS or home - out > cap + EPS:
+            return None
+        first, last = max(first, home + to_u - cap), min(last, cap + out - after)
+    return (first, last) if first <= last + EPS else None
+
+
+def shortest_days(
+    c: Compiled, t: int, nodes: Sequence[int], k: int, rests: Rest = NO_REST
+) -> tuple[float, float, float]:
+    """``(minutes, from, to)``: the shortest day of a route that has a schedule.
+
+    It is reached when the service at ``nodes[k]`` starts between ``from``
+    and ``to``; starting earlier or later makes the day longer by as many
+    minutes. With ``D(x, y)`` the least time from the start of ``y`` to the
+    start of ``x``, a service at the moment ``x`` needs a day of
+    ``max(D(end, start), D(end, k) + x - latest departure,
+    earliest return - x + D(k, start))`` minutes.
+    """
+    z = len(nodes) + 2
+    u, end = k + 1, z - 1
+    arcs = _route_graph(c, t, nodes, rests)
+    to_clock, to_start, to_u = (_distances_to(root, z + 1, arcs) for root in (z, 0, u))
+    assert to_clock is not None and to_start is not None and to_u is not None
+    day = -to_start[end]
+    return day, -to_clock[end] - to_start[u] - day, day + to_start[z] + to_u[end]
 
 
 def _splice(nodes: list[int], i: int, j: int, p: int, d: int) -> list[int]:
@@ -592,6 +718,51 @@ def _splice(nodes: list[int], i: int, j: int, p: int, d: int) -> list[int]:
 
 
 Candidate = tuple[float, int, int]
+
+
+def _flat_cost(c: Compiled, st: RouteState, r: int) -> float:
+    """What request ``r`` adds to this route wherever it goes."""
+    t = st.t
+    p, d = c.pick[r], c.deliv[r]
+    extra = c.svc_rate[t] * ((c.s[p] if p >= 0 else 0.0) + (c.s[d] if d >= 0 else 0.0))
+    if len(st.seq) == 2 and st.fresh:
+        # An unused vehicle costs nothing (evaluate skips an empty route), so
+        # the first order pays the whole route: the start -> end leg that
+        # every candidate subtracts is added back. A vehicle already in
+        # service (not fresh) drives that leg home anyway, so it stays off.
+        extra += c.open_cost[t]
+        extra += c.cost[t][st.seq[0]][st.seq[1]]
+    return extra
+
+
+def insertions(
+    c: Compiled, st: RouteState, r: int, *, drive_room: float | None = None
+) -> list[Candidate]:
+    """Every ``(delta cost, i, j)`` that loads, windows and the driving limit allow, cheapest first.
+
+    Rules of the route as a whole are left to :func:`route_exact`: ride
+    limits, the shift cap and the place of the driver's break.
+    ``drive_room`` replaces the driving minutes left on the route.
+    """
+    t = st.t
+    if t not in c.allowed[r]:
+        return []
+    p, d = c.pick[r], c.deliv[r]
+    fits = st.fits(c, r)
+    extra = _flat_cost(c, st, r)
+    if c.speed[t] is not None:
+        positions = [] if p >= 0 and d >= 0 else list(_single_positions(st, fits, prefix=d >= 0))
+        found = traffic.candidates(c, st, r, fits, extra, positions)
+    elif p >= 0 and d >= 0:
+        found = _pair_candidates(c, st, p, d, fits, extra, False, True)
+    else:
+        found = _single_candidates(c, st, max(p, d), fits, extra, False, True, prefix=d >= 0)
+    if c.brk_drive[t] < math.inf:
+        cap = c.brk_drive[t] if c.break_taken[t] else 2.0 * c.brk_drive[t]
+        room = cap - c.prior_drive[t] - st.drive + EPS if drive_room is None else drive_room + EPS
+        found = [cand for cand in found if drive_delta(c, st, r, cand[1], cand[2]) <= room]
+    found.sort()
+    return found
 
 
 def best_insertion(
@@ -616,36 +787,18 @@ def best_insertion(
     p, d = c.pick[r], c.deliv[r]
     rests = c.brk_drive[t] < math.inf
     timed = c.speed[t] is not None
-    lazy = (c.has_ride and (st.has_ride or c.max_ride[r] < math.inf)) or rests or timed
-    check_dur = not lazy and not st.dynamic and c.max_dur[t] < math.inf
-    fits = st.fits(c, r)
-    m = len(st.seq) - 2
-    extra = c.svc_rate[t] * ((c.s[p] if p >= 0 else 0.0) + (c.s[d] if d >= 0 else 0.0))
-    if m == 0 and st.fresh:
-        # An unused vehicle costs nothing (evaluate skips an empty route), so
-        # the first order pays the whole route: the start -> end leg that
-        # every candidate below subtracts is added back. A vehicle already in
-        # service (not fresh) drives that leg home anyway, so it stays off.
-        extra += c.open_cost[t]
-        extra += c.cost[t][st.seq[0]][st.seq[1]]
-    if timed:
-        positions = [] if p >= 0 and d >= 0 else list(_single_positions(st, fits, prefix=d >= 0))
-        found = traffic.candidates(c, st, r, fits, extra, positions)
-    elif p >= 0 and d >= 0:
-        found = _pair_candidates(c, st, p, d, fits, extra, check_dur, lazy)
-    elif d >= 0:
-        found = _single_candidates(c, st, d, fits, extra, check_dur, lazy, prefix=True)
-    else:
-        found = _single_candidates(c, st, p, fits, extra, check_dur, lazy, prefix=False)
-    if not lazy:
+    if not ((c.has_ride and (st.has_ride or c.max_ride[r] < math.inf)) or rests or timed):
+        check_dur = not st.dynamic and c.max_dur[t] < math.inf
+        fits = st.fits(c, r)
+        extra = _flat_cost(c, st, r)
+        if p >= 0 and d >= 0:
+            found = _pair_candidates(c, st, p, d, fits, extra, check_dur, False)
+        else:
+            u = max(p, d)
+            found = _single_candidates(c, st, u, fits, extra, check_dur, False, prefix=d >= 0)
         return found[0] if found else None
-    if rests:
-        cap = c.brk_drive[t] if c.break_taken[t] else 2.0 * c.brk_drive[t]
-        room = cap - c.prior_drive[t] - st.drive + EPS if drive_room is None else drive_room + EPS
-        found = [cand for cand in found if _drive_delta(c, st, p, d, cand[1], cand[2]) <= room]
-    found.sort()
     check = exact if exact is not None else (lambda nodes: route_exact(c, t, nodes))
-    for cand in found[:LAZY_CHECKS]:
+    for cand in insertions(c, st, r, drive_room=drive_room)[:LAZY_CHECKS]:
         _, i, j = cand
         if d >= 0 and p >= 0:
             nodes = _splice(st.nodes, i, j, p, d)
@@ -656,8 +809,9 @@ def best_insertion(
     return None
 
 
-def _drive_delta(c: Compiled, st: RouteState, p: int, d: int, i: int, j: int) -> float:
-    """Extra driving time of inserting ``p``/``d`` at positions ``i``/``j``."""
+def drive_delta(c: Compiled, st: RouteState, r: int, i: int, j: int) -> float:
+    """Extra driving time of inserting request ``r`` at positions ``i``/``j``."""
+    p, d = c.pick[r], c.deliv[r]
     time = c.time[st.t]
     seq = st.seq
     a, b = seq[i], seq[i + 1]
@@ -682,23 +836,26 @@ def route_exact(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
     """
     if c.speed[t] is not None:
         return traffic.route_ok(c, t, nodes)
+    return any(exact_feasible(c, t, nodes, rests) for rests in rest_options(c, t, nodes))
+
+
+def rest_options(c: Compiled, t: int, nodes: Sequence[int]) -> Iterator[Rest]:
+    """Every place the driver may take the break; none if the driving limit is out of reach."""
     limit = c.brk_drive[t]
     if limit == math.inf:
-        return exact_feasible(c, t, nodes)
+        yield NO_REST
+        return
     time = c.time[t]
     seq = [c.start[t], *nodes, c.end[t]]
     legs = [time[seq[k]][seq[k + 1]] for k in range(len(seq) - 1)]
     total = c.prior_drive[t]
     for leg in legs:
         total += leg
-    if c.break_taken[t]:
-        if total > limit + EPS:
-            return False
-        return exact_feasible(c, t, nodes)
     if total <= limit + EPS:
-        return exact_feasible(c, t, nodes)
-    if total > 2.0 * limit + EPS:
-        return False
+        yield NO_REST
+        return
+    if c.break_taken[t] or total > 2.0 * limit + EPS:
+        return
     low = total - limit - EPS
     high = limit + EPS
     done = c.prior_drive[t]
@@ -707,18 +864,13 @@ def route_exact(c: Compiled, t: int, nodes: Sequence[int]) -> bool:
         after = done + leg
         if low <= done <= high or low <= after <= high:
             admissible.append(k)
-            if exact_feasible(c, t, nodes, rest_arc=k, rest=c.brk_len[t]):
-                return True
+            yield k, c.brk_len[t], -1, 0.0
         done = after
     split = c.brk_split[t]
     if split is not None:
         for k in admissible:
             for first in range(k):
-                if exact_feasible(
-                    c, t, nodes, rest_arc=k, rest=split[1], first_arc=first, first=split[0]
-                ):
-                    return True
-    return False
+                yield k, split[1], first, split[0]
 
 
 def _single_positions(st: RouteState, fits: list[bool], *, prefix: bool) -> Iterable[int]:
@@ -937,7 +1089,7 @@ def remove_requests(
     return Solution(routes, left)
 
 
-def tidy_reloads(c: Compiled, nodes: list[int]) -> list[int]:
+def tidy_reloads(c: Compiled, nodes: Sequence[int]) -> list[int]:
     """Drop reload stops that end an empty trip: first, last or repeated ones."""
     out: list[int] = []
     for node in nodes:

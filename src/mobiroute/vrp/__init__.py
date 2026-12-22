@@ -36,6 +36,9 @@ Modules
 ``local_search`` relocate, swap, 2-opt*, 2-opt with time-window segments
 ``setpart``      set partitioning over the route pool (CP-SAT, SCIP, HiGHS, CBC)
 ``prices``       LP duals of that model: the price of an order, the rent of a vehicle type
+``promise``      what an order costs in every window, and what one moved promise saves
+``bundles``      sets of promises that save a vehicle if all of them are moved
+``consent``      discounts for moving a promise, the odds, the order of the calls
 ``exact``        CP-SAT model for proven optima on small instances
 ``method``       exact mode or ALNS for a day: the threshold the CLI and the service share
 ``ortools_baseline`` OR-Tools Routing baseline on the same model

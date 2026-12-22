@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+from collections.abc import Iterator
 from functools import cache
 
 from mobiroute.vrp.model import (
@@ -172,6 +173,53 @@ def best_plan(inst: Instance) -> tuple[float, Plan]:
         return best
 
     return share((1 << n) - 1, tuple(vt.count for vt in inst.vehicle_types))
+
+
+def cheapest_place(inst: Instance, plan: Plan, r: int) -> float:
+    """The least money order ``r`` adds to a plan without it, over every place there is.
+
+    A place is a gap in a route, a trip more on a vehicle that has one left,
+    or a vehicle that stayed at the depot. Infinity if none is legal.
+    """
+    order = inst.requests[r]
+    types = inst.vehicle_types
+    in_use = {n for _, seq in plan for n in seq}
+    bases = [(t, seq, seq) for t, seq in plan]
+    for t, seq in plan:
+        stops = [k for k, n in enumerate(seq) if n in types[t].reload_nodes]
+        spare = [n for n in types[t].reload_nodes if n not in in_use]
+        if spare and len(stops) < types[t].max_trips - 1:
+            for k in (0, *stops, len(seq)):
+                bases.append((t, seq, (*seq[:k], spare[0], *seq[k:])))
+    for t, vt in enumerate(types):
+        if sum(1 for u, _ in plan if u == t) < vt.count:
+            bases.append((t, (), ()))
+    best = math.inf
+    for t, old, base in bases:
+        if not order.skills <= types[t].skills:
+            continue
+        paid = _price(inst, t, old, _orders(inst, old)) if old else -inst.vehicle_penalty
+        for seq in _with_order(base, order):
+            trips = [n in types[t].reload_nodes for n in seq]
+            if trips[0] or trips[-1] or any(a and b for a, b in itertools.pairwise(trips)):
+                continue  # a trip without a stop
+            best = min(best, _price(inst, t, seq, _orders(inst, seq)) - paid)
+    return best
+
+
+def _with_order(base: tuple[int, ...], order: Request) -> Iterator[tuple[int, ...]]:
+    """Every sequence that serves ``order`` between the stops of ``base``."""
+    first = order.nodes[0]
+    for i in range(len(base) + 1):
+        if order.pickup is None or order.delivery is None:
+            yield (*base[:i], first, *base[i:])
+            continue
+        for j in range(i, len(base) + 1):
+            yield (*base[:i], order.pickup, *base[i:j], order.delivery, *base[j:])
+
+
+def _orders(inst: Instance, seq: tuple[int, ...]) -> list[Request]:
+    return [q for q in inst.requests if any(n in seq for n in q.nodes)]
 
 
 def _sequences(vt: VehicleType, orders: list[Request]) -> list[tuple[int, ...]]:
