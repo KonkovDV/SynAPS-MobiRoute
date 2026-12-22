@@ -64,7 +64,8 @@ Road matrices come from one of two sources:
 
 Whatever the source, it gets every pair of coordinates once: a day of 200
 orders from one warehouse is a table of 201 places, not of 401 stops, a
-quarter of the cells to compute, or to pay for.
+quarter of the cells to compute, or to pay for. :class:`Remembered` goes on
+from there: a day with one order more is asked for one row and one column.
 
 Plane coordinates of the instance (for maps) are an equirectangular
 projection around the mean latitude, in kilometres.
@@ -80,7 +81,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from operator import itemgetter
+from typing import Any, NamedTuple
 
 from mobiroute.vrp.model import (
     BreakRule,
@@ -105,8 +107,21 @@ from mobiroute.vrp.model import (
 EARTH_KM = 6371.0088
 FORMAT = "mobiroute.vrp.geo.v1"
 
+Points = Sequence[tuple[float, float]]
 #: ``points -> (minutes, kilometres)`` for one profile.
-MatrixSource = Callable[[Sequence[tuple[float, float]], Mapping[str, Any]], tuple[Matrix, Matrix]]
+MatrixSource = Callable[[Points, Mapping[str, Any]], tuple[Matrix, Matrix]]
+#: ``origins, destinations -> (minutes, kilometres)`` for one profile.
+Table = Callable[[Points, Points, Mapping[str, Any]], tuple[Matrix, Matrix]]
+
+
+@dataclass(frozen=True, slots=True)
+class Router:
+    """A matrix source that can be asked for a part of the matrix."""
+
+    table: Table
+
+    def __call__(self, points: Points, profile: Mapping[str, Any]) -> tuple[Matrix, Matrix]:
+        return self.table(points, points, profile)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +189,7 @@ def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * EARTH_KM * math.asin(min(1.0, math.sqrt(h)))
 
 
-def _great_circles(points: Sequence[tuple[float, float]]) -> list[list[float]]:
+def _great_circles(points: Points) -> list[list[float]]:
     """:func:`haversine_km` of all pairs, computed once for both directions."""
     known = [(math.radians(lat), math.radians(lon)) for lat, lon in points]
     placed = [(lat, lon, math.cos(lat)) for lat, lon in known]
@@ -188,15 +203,101 @@ def _great_circles(points: Sequence[tuple[float, float]]) -> list[list[float]]:
     return rows
 
 
-def haversine_matrices(
-    points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
-) -> tuple[Matrix, Matrix]:
+def haversine_matrices(points: Points, profile: Mapping[str, Any]) -> tuple[Matrix, Matrix]:
     """Offline matrices: great circle times ``detour``, at ``speed_kmh``."""
+    return _by_speed(_great_circles(points), profile)
+
+
+def _haversine_table(
+    origins: Points, destinations: Points, profile: Mapping[str, Any]
+) -> tuple[Matrix, Matrix]:
+    """A part of :func:`haversine_matrices`, the same to the last bit."""
+    return _by_speed([[haversine_km(a, b) for b in destinations] for a in origins], profile)
+
+
+def _by_speed(circles: list[list[float]], profile: Mapping[str, Any]) -> tuple[Matrix, Matrix]:
     detour = _finite(profile.get("detour", 1.3), "GEO_PROFILE_INVALID", low=1.0)
     speed = _finite(profile["speed_kmh"], "GEO_PROFILE_INVALID", strict=True)
-    km = tuple(tuple(detour * d for d in row) for row in _great_circles(points))
+    km = tuple(tuple(detour * d for d in row) for row in circles)
     mins = tuple(tuple(d / speed * 60.0 for d in row) for row in km)
     return mins, km
+
+
+class _Known(NamedTuple):
+    """A matrix as its source returned it, and the row of every place."""
+
+    seat: dict[tuple[float, float], int]
+    minutes: Matrix
+    km: Matrix
+
+
+class Remembered:
+    """A matrix source that is not asked twice for the same pair of places.
+
+    A day with one order more is the last day and one row and one column. A
+    router is asked for these two only, which matters most where every cell
+    is paid for: a new order on a day of 400 places takes 801 cells, not
+    160,801. The last ``keep`` matrices of every profile are held as they were
+    returned, so remembering them takes no copies. A source that cannot be
+    asked for a part (a plain function) is asked for the whole again unless
+    it is all known.
+    """
+
+    def __init__(self, source: MatrixSource, *, keep: int = 4) -> None:
+        self.source = source
+        self.keep = keep
+        self._table: Table | None = (
+            _haversine_table if source is haversine_matrices else getattr(source, "table", None)
+        )
+        self._known: dict[str, list[_Known]] = {}
+
+    def __call__(self, points: Points, profile: Mapping[str, Any]) -> tuple[Matrix, Matrix]:
+        known = self._known.setdefault(json.dumps(profile, sort_keys=True), [])
+        places = list(points)
+        last = max(known, key=lambda k: sum(1 for p in places if p in k.seat), default=None)
+        if last is not None and places == list(last.seat):
+            return last.minutes, last.km
+        unknown = {p for p in places if last is None or p not in last.seat}
+        if last is None or (unknown and (self._table is None or len(unknown) == len(set(places)))):
+            minutes, km = self.source(places, profile)
+        else:
+            minutes, km = self._extended(last, places, profile)
+        if len(set(places)) == len(places):
+            known.insert(0, _Known({p: k for k, p in enumerate(places)}, minutes, km))
+            del known[self.keep :]
+        return minutes, km
+
+    def _extended(
+        self, last: _Known, places: Points, profile: Mapping[str, Any]
+    ) -> tuple[Matrix, Matrix]:
+        """The matrix of these places from the last one and the two parts it lacks."""
+        old = [p for p in dict.fromkeys(places) if p in last.seat]
+        new = [p for p in dict.fromkeys(places) if p not in last.seat]
+        nothing: Matrix = ((),) * len(old)
+        right, below = (nothing, nothing), (nothing[:0], nothing[:0])
+        if new and self._table is not None:
+            right = self._table(old, new, profile)
+            below = self._table(new, [*old, *new], profile)
+        place = {p: k for k, p in enumerate([*old, *new])}
+        kept = _picker([last.seat[p] for p in old])
+        order = _picker([place[p] for p in places])
+
+        def joined(known: Matrix, right: Matrix, below: Matrix) -> Matrix:
+            rows = [
+                order((*kept(known[last.seat[p]]), *more))
+                for p, more in zip(old, right, strict=True)
+            ]
+            rows += [order(row) for row in below]
+            return tuple(rows[place[p]] for p in places)
+
+        return joined(last.minutes, right[0], below[0]), joined(last.km, right[1], below[1])
+
+
+def _picker(seats: Sequence[int]) -> Callable[[Sequence[float]], tuple[float, ...]]:
+    """Reads these positions of a row, also where there is one or none."""
+    if len(seats) > 1:
+        return itemgetter(*seats)
+    return lambda row: tuple(row[k] for k in seats)
 
 
 #: Answers of a router or of the proxy before it that a second try may clear.
@@ -259,7 +360,7 @@ def osrm_source(
     block: int = 100,
     timeout: float = 30.0,
     opener: Callable[[str, float], bytes] | None = None,
-) -> MatrixSource:
+) -> Router:
     """Matrices from an OSRM ``table`` service, requested in blocks.
 
     ``block`` is the most points per request side (OSRM's default
@@ -270,28 +371,24 @@ def osrm_source(
         raise ValueError("GEO_OSRM_URL_INVALID")
     get = opener or (lambda url, limit: _fetch(url, limit, "OSRM"))
 
-    def source(
-        points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
+    def table(
+        origins: Points, destinations: Points, profile: Mapping[str, Any]
     ) -> tuple[Matrix, Matrix]:
-        n = len(points)
         factor = _finite(profile.get("osrm_time_factor", 1.0), "GEO_PROFILE_INVALID", strict=True)
-        secs = [[0.0] * n for _ in range(n)]
-        metres = [[0.0] * n for _ in range(n)]
-        for i0 in range(0, n, block):
-            src = list(range(i0, min(n, i0 + block)))
-            for j0 in range(0, n, block):
-                dst = list(range(j0, min(n, j0 + block)))
+        secs = [[0.0] * len(destinations) for _ in origins]
+        metres = [[0.0] * len(destinations) for _ in origins]
+        for src in _blocks(len(origins), block):
+            for dst in _blocks(len(destinations), block):
                 # Only this block's points go into the URL: with every point of
                 # the day in each request, a thousand stops make a URL of about
                 # 22 kB that proxies and OSRM's own server cut off.
-                in_src = set(src)
-                used = src + [k for k in dst if k not in in_src]
-                local = {k: x for x, k in enumerate(used)}
-                coords = ";".join(f"{points[k][1]:.6f},{points[k][0]:.6f}" for k in used)
+                ends = [origins[k] for k in src], [destinations[k] for k in dst]
+                local = {p: x for x, p in enumerate(dict.fromkeys([*ends[0], *ends[1]]))}
+                coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in local)
                 query = urllib.parse.urlencode(
                     {
-                        "sources": ";".join(str(local[k]) for k in src),
-                        "destinations": ";".join(str(local[k]) for k in dst),
+                        "sources": ";".join(str(local[p]) for p in ends[0]),
+                        "destinations": ";".join(str(local[p]) for p in ends[1]),
                         "annotations": "duration,distance",
                     }
                 )
@@ -308,13 +405,17 @@ def osrm_source(
                     for a, row in zip(src, data[key], strict=True):
                         for b, value in zip(dst, row, strict=True):
                             if value is None:
-                                raise _no_route("OSRM", points[a], points[b])
+                                raise _no_route("OSRM", origins[a], destinations[b])
                             out[a][b] = float(value)
         mins = tuple(tuple(factor * v / 60.0 for v in row) for row in secs)
         km = tuple(tuple(v / 1000.0 for v in row) for row in metres)
         return mins, km
 
-    return source
+    return Router(table)
+
+
+def _blocks(n: int, block: int) -> list[range]:
+    return [range(k, min(n, k + block)) for k in range(0, n, block)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,7 +515,7 @@ def valhalla_source(
     block: int = 50,
     timeout: float = 60.0,
     opener: Callable[[str, bytes, float], bytes] | None = None,
-) -> MatrixSource:
+) -> Router:
     """Matrices from Valhalla's ``sources_to_targets``, with truck costing.
 
     A profile's ``valhalla`` entry picks the costing (``auto``, ``truck``,
@@ -433,22 +534,21 @@ def valhalla_source(
     send = opener or post
     url = f"{base_url.rstrip('/')}/sources_to_targets"
 
-    def source(
-        points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
+    def table(
+        origins: Points, destinations: Points, profile: Mapping[str, Any]
     ) -> tuple[Matrix, Matrix]:
         opts = profile.get("valhalla", {})
         costing = str(opts.get("costing", "auto"))
-        n = len(points)
-        mins = [[0.0] * n for _ in range(n)]
-        km = [[0.0] * n for _ in range(n)]
-        locs = [{"lat": lat, "lon": lon} for lat, lon in points]
-        for i0 in range(0, n, block):
-            src = list(range(i0, min(n, i0 + block)))
-            for j0 in range(0, n, block):
-                dst = list(range(j0, min(n, j0 + block)))
+        mins = [[0.0] * len(destinations) for _ in origins]
+        km = [[0.0] * len(destinations) for _ in origins]
+        starts, ends = (
+            [{"lat": lat, "lon": lon} for lat, lon in side] for side in (origins, destinations)
+        )
+        for src in _blocks(len(origins), block):
+            for dst in _blocks(len(destinations), block):
                 body = {
-                    "sources": [locs[i] for i in src],
-                    "targets": [locs[j] for j in dst],
+                    "sources": [starts[i] for i in src],
+                    "targets": [ends[j] for j in dst],
                     "costing": costing,
                     "costing_options": {costing: dict(opts.get("options", {}))},
                     "units": "kilometers",
@@ -459,12 +559,12 @@ def valhalla_source(
                 for a, row in zip(src, _valhalla_rows(data, len(src), len(dst)), strict=True):
                     for b, (seconds, dist) in zip(dst, row, strict=True):
                         if seconds is None or dist is None:
-                            raise _no_route("VALHALLA", points[a], points[b])
+                            raise _no_route("VALHALLA", origins[a], destinations[b])
                         mins[a][b] = float(seconds) / 60.0
                         km[a][b] = float(dist)
         return tuple(map(tuple, mins)), tuple(map(tuple, km))
 
-    return source
+    return Router(table)
 
 
 def _valhalla_rows(data: Mapping[str, Any], rows: int, cols: int) -> list[list[tuple[Any, Any]]]:
@@ -797,12 +897,16 @@ def load(
     """Read a geo file; road matrices from Valhalla or OSRM if given, else offline."""
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
+    source = roads(osrm=osrm, osrm_profile=osrm_profile, valhalla=valhalla)
+    return build(data, source=source)
+
+
+def roads(
+    *, osrm: str | None = None, osrm_profile: str = "driving", valhalla: str | None = None
+) -> MatrixSource:
+    """The matrix source for these addresses of a router, or the offline one."""
     if valhalla is not None and osrm is not None:
         raise ValueError("GEO_ONE_ROUTER")
     if valhalla is not None:
-        source = valhalla_source(valhalla)
-    elif osrm is not None:
-        source = osrm_source(osrm, osrm_profile=osrm_profile)
-    else:
-        source = haversine_matrices
-    return build(data, source=source)
+        return valhalla_source(valhalla)
+    return haversine_matrices if osrm is None else osrm_source(osrm, osrm_profile=osrm_profile)

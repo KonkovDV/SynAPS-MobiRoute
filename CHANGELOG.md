@@ -37,6 +37,11 @@
   The engine gets the same matrices to the last bit. The offline matrix
   computes both directions of a pair at once, and a missing road is named by
   its ends (`GEO_OSRM_NO_ROUTE:55.73,52.37->55.76,52.45`), not by two numbers.
+- A matrix source that remembers (`geo.Remembered`). A day with one order more
+  is the last day and one row and one column: OSRM and Valhalla are asked for
+  these two only, 801 cells instead of 160,801 on a day of 400 places, and for
+  nothing where every place is known. The matrices are the same to the last
+  bit.
 - The search is held to the best of all plans. `tests/vrp_oracle.py` lists
   every plan of a day of two to four orders and up to four vehicles: every
   order of stops, every return to the depot, every split, every refusal, with
