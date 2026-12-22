@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- A road matrix is asked for by place, not by stop. A supplier or a dock comes
+  up in many orders, and every stop there was a row and a column of its own:
+  200 orders from one warehouse made a table of 401 points, now of 201 places,
+  a quarter of the cells to compute or, with a paid matrix service, to pay for.
+  The engine gets the same matrices to the last bit. The offline matrix
+  computes both directions of a pair at once, and a missing road is named by
+  its ends (`GEO_OSRM_NO_ROUTE:55.73,52.37->55.76,52.45`), not by two numbers.
 - The search is held to the best of all plans. `tests/vrp_oracle.py` lists
   every plan of a day of two to four orders and up to four vehicles: every
   order of stops, every return to the depot, every split, every refusal, with

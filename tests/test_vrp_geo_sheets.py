@@ -17,7 +17,7 @@ import json
 import math
 import random
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -32,7 +32,7 @@ from mobiroute.cli import main
 from mobiroute.vrp import geo
 from mobiroute.vrp.alns import AlnsConfig, solve
 from mobiroute.vrp.generators import random_instance
-from mobiroute.vrp.model import BreakRule, Instance, SpeedProfile
+from mobiroute.vrp.model import BreakRule, Instance, Matrix, SpeedProfile
 from mobiroute.vrp.schedule import TIME_EPS, compact_schedule, route_arcs, route_timing
 from mobiroute.vrp.sheets import (
     _trips_ru,
@@ -114,6 +114,13 @@ def test_great_circle_distance_matches_known_values() -> None:
     assert geo.haversine_km((10.0, 20.0), (11.0, 20.0)) == pytest.approx(111.195, abs=1e-3)
 
 
+def test_offline_matrices_are_the_great_circles_to_the_last_bit() -> None:
+    dice = random.Random(7)
+    places = [(dice.uniform(-80, 80), dice.uniform(-179, 179)) for _ in range(40)]
+    _, km = geo.haversine_matrices(places, {"speed_kmh": 60, "detour": 1.0})
+    assert km == tuple(tuple(geo.haversine_km(a, b) for b in places) for a in places)
+
+
 def test_offline_matrices_apply_detour_and_speed() -> None:
     pts = [(55.75, 52.40), (55.76, 52.40)]
     mins, km = geo.haversine_matrices(pts, {"speed_kmh": 30, "detour": 1.5})
@@ -179,7 +186,7 @@ def test_osrm_errors_name_the_problem() -> None:
 
     with pytest.raises(ValueError, match="GEO_OSRM_InvalidQuery"):
         geo.osrm_source("http://osrm.test", opener=refuse)(pts, {})
-    with pytest.raises(ValueError, match="GEO_OSRM_NO_ROUTE:0->1"):
+    with pytest.raises(ValueError, match=r"GEO_OSRM_NO_ROUTE:55\.75,52\.4->55\.76,52\.41"):
         geo.osrm_source("http://osrm.test", opener=island)(pts, {})
 
 
@@ -187,7 +194,7 @@ def test_osrm_errors_name_the_problem() -> None:
     ("answer", "code"),
     [
         # A drive of 0 km would be free: the search would send every van there.
-        ({"distances": [[0, None], [900, 0]]}, "GEO_OSRM_NO_ROUTE:0->1"),
+        ({"distances": [[0, None], [900, 0]]}, "GEO_OSRM_NO_ROUTE:55.75,52.4->55.76,52.41"),
         ({}, "GEO_OSRM_ANSWER:distances"),
         ([1, 2], "GEO_OSRM_ANSWER"),
     ],
@@ -337,6 +344,33 @@ def test_build_maps_orders_to_nodes_and_places() -> None:
     assert built.places[3].order == "B" and built.currency == ""
     # Plane coordinates in kilometres: 0.02 degrees of latitude north of the depot.
     assert inst.nodes[1].y - inst.nodes[0].y == pytest.approx(2.224, abs=1e-3)
+
+
+def test_the_router_is_asked_for_every_place_once() -> None:
+    day = _doc()
+    warehouse = {"lat": 55.73, "lon": 52.37, "name": "supplier"}
+    day["orders"] = [
+        {**order, "id": f"{order['id']}{k}", "pickup": warehouse}
+        for order in day["orders"]
+        if "delivery" in order
+        for k in range(3)
+    ]
+    asked: list[int] = []
+
+    def counting(
+        points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
+    ) -> tuple[Matrix, Matrix]:
+        assert len(set(points)) == len(points)
+        asked.append(len(points))
+        return geo.haversine_matrices(points, profile)
+
+    built = geo.build(day, source=counting)
+    assert built.instance.n_nodes == 1 + 2 * 9
+    assert asked == [1 + 1 + 3]  # the depot, the supplier, three customers
+    stops = [(place.lat, place.lon) for place in built.places]
+    mins, km = geo.haversine_matrices(stops, day["profiles"]["road"])
+    road = built.instance.profiles["road"]
+    assert (road.time, road.distance) == (mins, km)
 
 
 def test_depot_loading_time_starts_the_shift() -> None:
@@ -905,7 +939,7 @@ def test_valhalla_matrices_in_both_answer_shapes() -> None:
         cell = {"time": 60.0, "distance": None}
         return json.dumps({"sources_to_targets": [[cell] * 3] * 3}).encode()
 
-    with pytest.raises(ValueError, match="GEO_VALHALLA_NO_ROUTE:0->0"):
+    with pytest.raises(ValueError, match=r"GEO_VALHALLA_NO_ROUTE:55\.75,52\.4->55\.75,52\.4"):
         geo.valhalla_source("http://valhalla.test", opener=no_length)(pts, {})
     with pytest.raises(ValueError, match="GEO_VALHALLA_URL_INVALID"):
         geo.valhalla_source("file:///etc")

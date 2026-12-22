@@ -62,6 +62,10 @@ Road matrices come from one of two sources:
   in metres converted to minutes and kilometres; a profile's
   ``osrm_time_factor`` slows a car profile down for trucks.
 
+Whatever the source, it gets every pair of coordinates once: a day of 200
+orders from one warehouse is a table of 201 places, not of 401 stops, a
+quarter of the cells to compute, or to pay for.
+
 Plane coordinates of the instance (for maps) are an equirectangular
 projection around the mean latitude, in kilometres.
 """
@@ -170,13 +174,27 @@ def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * EARTH_KM * math.asin(min(1.0, math.sqrt(h)))
 
 
+def _great_circles(points: Sequence[tuple[float, float]]) -> list[list[float]]:
+    """:func:`haversine_km` of all pairs, computed once for both directions."""
+    known = [(math.radians(lat), math.radians(lon)) for lat, lon in points]
+    placed = [(lat, lon, math.cos(lat)) for lat, lon in known]
+    rows = [[0.0] * len(placed) for _ in placed]
+    for i, (lat1, lon1, cos1) in enumerate(placed):
+        row = rows[i]
+        for j in range(i):
+            lat2, lon2, cos2 = placed[j]
+            h = math.sin((lat2 - lat1) / 2) ** 2 + cos1 * cos2 * math.sin((lon2 - lon1) / 2) ** 2
+            row[j] = rows[j][i] = 2 * EARTH_KM * math.asin(min(1.0, math.sqrt(h)))
+    return rows
+
+
 def haversine_matrices(
     points: Sequence[tuple[float, float]], profile: Mapping[str, Any]
 ) -> tuple[Matrix, Matrix]:
     """Offline matrices: great circle times ``detour``, at ``speed_kmh``."""
     detour = _finite(profile.get("detour", 1.3), "GEO_PROFILE_INVALID", low=1.0)
     speed = _finite(profile["speed_kmh"], "GEO_PROFILE_INVALID", strict=True)
-    km = tuple(tuple(detour * haversine_km(a, b) for b in points) for a in points)
+    km = tuple(tuple(detour * d for d in row) for row in _great_circles(points))
     mins = tuple(tuple(d / speed * 60.0 for d in row) for row in km)
     return mins, km
 
@@ -227,6 +245,11 @@ def _answer(body: bytes, router: str) -> Mapping[str, Any]:
 
 def _refusal(router: str, code: object, text: object) -> ValueError:
     return ValueError(f"GEO_{router}_{code}" + (f":{text}" if text else ""))
+
+
+def _no_route(router: str, a: tuple[float, float], b: tuple[float, float]) -> ValueError:
+    """Names the two places the way they stand in the order, to be looked up there."""
+    return ValueError(f"GEO_{router}_NO_ROUTE:{a[0]},{a[1]}->{b[0]},{b[1]}")
 
 
 def osrm_source(
@@ -285,7 +308,7 @@ def osrm_source(
                     for a, row in zip(src, data[key], strict=True):
                         for b, value in zip(dst, row, strict=True):
                             if value is None:
-                                raise ValueError(f"GEO_OSRM_NO_ROUTE:{a}->{b}")
+                                raise _no_route("OSRM", points[a], points[b])
                             out[a][b] = float(value)
         mins = tuple(tuple(factor * v / 60.0 for v in row) for row in secs)
         km = tuple(tuple(v / 1000.0 for v in row) for row in metres)
@@ -436,7 +459,7 @@ def valhalla_source(
                 for a, row in zip(src, _valhalla_rows(data, len(src), len(dst)), strict=True):
                     for b, (seconds, dist) in zip(dst, row, strict=True):
                         if seconds is None or dist is None:
-                            raise ValueError(f"GEO_VALHALLA_NO_ROUTE:{a}->{b}")
+                            raise _no_route("VALHALLA", points[a], points[b])
                         mins[a][b] = float(seconds) / 60.0
                         km[a][b] = float(dist)
         return tuple(map(tuple, mins)), tuple(map(tuple, km))
@@ -592,6 +615,14 @@ def build(
         raise ValueError(f"GEO_FIELD_INVALID:{exc}") from exc
 
 
+def _spread(matrix: Matrix, seat: Sequence[int]) -> Matrix:
+    """The matrix of the stops from that of their places; stops of a place share a row."""
+    if len(seat) == len(matrix):
+        return matrix
+    rows = [tuple(row[k] for k in seat) for row in matrix]
+    return tuple(rows[k] for k in seat)
+
+
 def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
     zones = [Zone.parse(raw) for raw in data.get("zones", ())]
     dims = tuple(str(d) for d in data.get("dimensions", ("load",)))
@@ -679,10 +710,14 @@ def _build(data: Mapping[str, Any], source: MatrixSource) -> GeoInstance:
             tuple(require_number(f, "GEO_FIELD_INVALID:traffic") for f in traffic["factors"]),
         )
     )
+    # A supplier or a dock comes up in many orders: the router is asked for
+    # every place once, however many stops it has.
+    places_once = {place: k for k, place in enumerate(dict.fromkeys(points))}
+    seat = [places_once[place] for place in points]
     profiles: dict[str, Profile] = {}
     for pname, prof in data["profiles"].items():
-        mins, km = source(points, prof)
-        profiles[str(pname)] = Profile(str(pname), mins, km, speed)
+        mins, km = source(tuple(places_once), prof)
+        profiles[str(pname)] = Profile(str(pname), _spread(mins, seat), _spread(km, seat), speed)
     if not profiles:
         raise ValueError("GEO_PROFILES_MISSING")
     types: list[VehicleType] = []
