@@ -611,8 +611,7 @@ def start_range(
     if early is None:
         return None
     late = _distances_to(z, z + 1, (heads[::-1], tails[::-1], weights[::-1]))
-    assert late is not None
-    return -early[k + 1], late[k + 1]
+    return None if late is None else (-early[k + 1], late[k + 1])
 
 
 def placed_range(

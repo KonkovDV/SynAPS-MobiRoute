@@ -206,6 +206,7 @@ flowchart LR
 | ALNS и guided ejection | [vrp/alns.py](src/mobiroute/vrp/alns.py) |
 | Локальный поиск, слияние маршрутов, выбор типов машин, новые рейсы, точная перестановка коротких маршрутов, оплаченное ожидание | [vrp/local_search.py](src/mobiroute/vrp/local_search.py), [vrp/merge.py](src/mobiroute/vrp/merge.py), [vrp/fleet.py](src/mobiroute/vrp/fleet.py), [vrp/trips.py](src/mobiroute/vrp/trips.py), [vrp/reseat.py](src/mobiroute/vrp/reseat.py), [vrp/reorder.py](src/mobiroute/vrp/reorder.py) |
 | Разбиение множества и двойственные цены | [vrp/setpart.py](src/mobiroute/vrp/setpart.py), [vrp/prices.py](src/mobiroute/vrp/prices.py) |
+| Цена обещанного времени, обещания, которые выгодно сдвинуть, и скидки за это | [vrp/promise.py](src/mobiroute/vrp/promise.py), [vrp/bundles.py](src/mobiroute/vrp/bundles.py), на Rust — [bundles.rs](native/mobiroute_native/src/vrp/bundles.rs), [vrp/consent.py](src/mobiroute/vrp/consent.py) |
 | Точные модели CP-SAT и MIP | [vrp/exact.py](src/mobiroute/vrp/exact.py), [benchmarks/cordeau_exact.py](src/mobiroute/benchmarks/cordeau_exact.py) |
 | OR-Tools Routing на той же модели | [vrp/ortools_baseline.py](src/mobiroute/vrp/ortools_baseline.py) |
 | Верификатор и расписание для водителя | [vrp/verify.py](src/mobiroute/vrp/verify.py), [vrp/schedule.py](src/mobiroute/vrp/schedule.py) |
@@ -426,7 +427,7 @@ LP-оценка по пулу из 2245 маршрутов: 26 304,70 RUB — п
   классов, у каждого одна задача: `Alns`, `LocalSearch`, `RouteMerger`,
   `TypeAssigner`, `Dispatcher`. Результат — план (`Solution`) и вердикт
   верификатора (`Verdict`), который от решателя не зависит.
-- 1230 тестов, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
+- 1248 тестов, из них 17 — свойства на Hypothesis: сотни случайных маршрутов
   сверяются с верификатором. Отдельный набор пытается сломать движок: NaN и
   бесконечности во входе, план с несуществующим типом машины или узлом,
   произвольные планы из чужой системы, входной файл с испорченным полем

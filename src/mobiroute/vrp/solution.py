@@ -21,6 +21,8 @@ from mobiroute.vrp.model import Instance, require_whole
 
 #: Penalty for an unserved request that must be served (``penalty is None``).
 MUST_SERVE_PENALTY = 1e9
+#: How a plan written with order ids names a return to the depot for goods.
+RELOAD = "reload"
 
 
 @dataclass(slots=True)
@@ -74,11 +76,12 @@ class Solution:
         indices of ``inst`` (``"nodes"``). A route from another system may
         give its stops by order ids instead (``"stops"``): the first time an
         order appears on the route is its first stop (the pickup, or the
-        only stop), the second time its delivery; a number among them is
-        still a node index (a reload stop). A file that is not such a plan
-        raises ``ValueError`` with a code. A plan that breaks a rule (an
-        unknown stop, an order served twice, a missing delivery) is read as
-        it is: judging it is the verifier's job, not the reader's.
+        only stop), the second time its delivery; ``"reload"`` is a return to
+        the depot between two trips, and a number is still a node index. A
+        file that is not such a plan raises ``ValueError`` with a code. A
+        plan that breaks a rule (an unknown stop, an order served twice, a
+        missing delivery) is read as it is: judging it is the verifier's job,
+        not the reader's.
         """
         try:
             data = json.loads(text)
@@ -88,6 +91,17 @@ class Solution:
             raise ValueError("PLAN_ROUTES_MISSING")
         types = {vt.id: k for k, vt in enumerate(inst.vehicle_types)}
         orders = {req.id: k for k, req in enumerate(inst.requests)}
+        # The reload stops of a type are copies: a plan may use each of them once.
+        named = {
+            n
+            for item in data["routes"]
+            if isinstance(item, dict)
+            for key in ("nodes", "stops")
+            if isinstance(item.get(key), list)
+            for n in item[key]
+            if isinstance(n, int)
+        }
+        spare = [[n for n in vt.reload_nodes if n not in named] for vt in inst.vehicle_types]
         routes: list[Route] = []
         for item in data["routes"]:
             if not isinstance(item, dict):
@@ -106,6 +120,11 @@ class Solution:
             visits: dict[int, int] = {}
             for stop in raw:
                 if by_order is not None and isinstance(stop, str):
+                    if stop == RELOAD and stop not in orders:
+                        if not spare[types[type_id]]:
+                            raise ValueError(f"PLAN_RELOADS_EXCEEDED:{type_id}")
+                        nodes.append(spare[types[type_id]].pop(0))
+                        continue
                     if stop not in orders:
                         raise ValueError(f"PLAN_UNKNOWN_ORDER:{stop}")
                     r = orders[stop]

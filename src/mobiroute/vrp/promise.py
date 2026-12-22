@@ -146,16 +146,22 @@ class PriceCurve:
 
 @dataclass(frozen=True, slots=True)
 class Ask:
-    """One request to one customer: another time for a stop."""
+    """One request to one customer: another window instead of the promised one."""
 
     order: int
+    #: The stop whose window moves.
     node: int
-    #: The window promised today.
     now: Window
-    #: The window to ask for.
     window: Window
-    #: Minutes the service moves out of today's window: below zero earlier, above zero later.
-    minutes: float
+
+    @property
+    def minutes(self) -> float:
+        """How far the new window lies from today's; zero if they touch."""
+        return max(0.0, self.window[0] - self.now[1], self.now[0] - self.window[1])
+
+    @property
+    def later(self) -> bool:
+        return self.window[0] + self.window[1] > self.now[0] + self.now[1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,7 +307,7 @@ class Promises:
 
     # -- places -------------------------------------------------------------
 
-    def _day_without(self, r: int) -> tuple[list[Slot], float] | None:
+    def without(self, r: int) -> tuple[list[Slot], float] | None:
         """The routes order ``r`` may join, and the money the day pays for it now.
 
         ``None`` if its route cannot be driven without it (road times where
@@ -333,6 +339,11 @@ class Promises:
             if used[t] < c.count[t]:
                 slots.append(Slot(-1, RouteState(c, t, [])))
         return slots, now
+
+    def paid(self, r: int) -> float | None:
+        """What the plan pays for order ``r`` now; ``None`` if its route needs it to be legal."""
+        day = self.without(r)
+        return None if day is None else day[1]
 
     def _spots(
         self, r: int, u: int, slots: Sequence[Slot], window: Window, below: float
@@ -369,7 +380,7 @@ class Promises:
         The rest of the plan stays as it is; if the plan serves ``r`` already,
         it is priced as if it had not been placed yet.
         """
-        day = self._day_without(r)
+        day = self.without(r)
         if day is None:
             return PriceCurve(())
         node = self._stop(r) if u is None else u
@@ -385,7 +396,7 @@ class Promises:
         while moved:
             moved = False
             for r in range(c.inst.n_requests):
-                day = self._day_without(r)
+                day = self.without(r)
                 if day is None:
                     continue
                 u = self._stop(r)
@@ -421,7 +432,7 @@ class Promises:
         c = self.c
         found: list[tuple[float, Ask, Spot]] = []
         for r in range(c.inst.n_requests):
-            day = self._day_without(r)
+            day = self.without(r)
             if day is None:
                 continue
             slots, now = day
@@ -431,21 +442,21 @@ class Promises:
                     spots = self._spots(r, u, slots, self.hours, now - least)
                     for later in (False, True):
                         best = least
-                        for away, spot in _side(spots, window, later):
+                        for spot in _side(spots, window, later):
                             new = ask_window(spot.start, later, width, grid, self.hours)
                             money = spot.price(*new)
                             if money is not None and now - money > best:
                                 best = now - money
-                                found.append((best, Ask(r, u, window, new, away), spot))
-        found.sort(key=lambda f: (-f[0], abs(f[1].minutes), f[1].order, f[1].node))
+                                found.append((best, Ask(r, u, window, new), spot))
+        found.sort(key=lambda f: (-f[0], f[1].minutes, f[1].order, f[1].node))
         return [
             Deal(
-                (ask,), worth, self._after(ask.order, spot), (ask.order,) * (ask.order in self.left)
+                (ask,), worth, self.moved(ask.order, spot), (ask.order,) * (ask.order in self.left)
             )
             for worth, ask, spot in found
         ]
 
-    def _after(self, r: int, spot: Spot) -> Solution:
+    def moved(self, r: int, spot: Spot) -> Solution:
         """The plan with order ``r`` moved to ``spot``."""
         twin = copy.copy(self)
         twin.routes, twin.left, twin._slots = [q.copy() for q in self.routes], set(self.left), {}
@@ -473,11 +484,10 @@ def day_hours(c: Compiled) -> Window:
     return min((c.e[n] for n in stops), default=0.0), max((c.l[n] for n in stops), default=0.0)
 
 
-def _side(spots: Iterable[Spot], now: Window, later: bool) -> list[tuple[float, Spot]]:
-    """Places before or after today's window with their minutes, the closest first."""
-    side = [(spot.outside(now), spot) for spot in spots]
-    side = [(away, spot) for away, spot in side if (away > 0.0 if later else away < 0.0)]
-    return sorted(side, key=lambda pair: abs(pair[0]))
+def _side(spots: Iterable[Spot], now: Window, later: bool) -> list[Spot]:
+    """Places before or after today's window, the closest first."""
+    side = [spot for spot in spots if (spot.outside(now) > 0.0 if later else spot.outside(now) < 0)]
+    return sorted(side, key=lambda spot: abs(spot.outside(now)))
 
 
 def ask_window(start: Window, later: bool, width: float, grid: float, hours: Window) -> Window:

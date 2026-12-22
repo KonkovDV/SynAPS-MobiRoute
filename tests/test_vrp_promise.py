@@ -59,7 +59,7 @@ def without(p: Promises, r: int) -> Plan | None:
 
 
 def moved(inst: Instance, node: int, lo: float, hi: float) -> Instance:
-    return agreed(inst, [Ask(0, node, (0.0, 0.0), (lo, hi), 0.0)])
+    return agreed(inst, [Ask(0, node, (0.0, 0.0), (lo, hi))])
 
 
 @pytest.mark.parametrize("rule", RULES)
@@ -121,11 +121,13 @@ def test_an_ask_is_worth_what_the_day_gets_cheaper_by(rule: str) -> None:
             assert deal.worth == pytest.approx(worth, abs=1e-4)
             assert deal.worth >= 1.0
             assert set(deal.rescued) == p.left - deal.plan.unassigned
-            # An hour within the day, on the side the minutes say.
-            if ask.minutes > 0:
-                assert ask.window[1] >= ask.now[1]
+            # An hour within the day, before or after today's window.
+            if ask.later:
+                assert ask.window[1] > ask.now[1]
+                assert ask.minutes == max(0.0, ask.window[0] - ask.now[1])
             else:
-                assert ask.window[0] <= ask.now[0]
+                assert ask.window[0] < ask.now[0]
+                assert ask.minutes == max(0.0, ask.now[0] - ask.window[1])
             first, last = p.hours
             assert first <= ask.window[0] < ask.window[1] <= last
             assert ask.window[1] - ask.window[0] == pytest.approx(min(60.0, last - first))

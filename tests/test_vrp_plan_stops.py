@@ -4,7 +4,7 @@ A carrier's actual routes are lists of orders, not node indices of this
 engine's model. A route written as ``"stops": ["101", "109", "109"]`` reads
 the first appearance of an order as its first stop and the second as its
 delivery, and must give the same plan, and the same verdict, as the node
-form.
+form. ``"reload"`` stands for a return to the depot between two trips.
 """
 
 from __future__ import annotations
@@ -17,8 +17,9 @@ import pytest
 from mobiroute.cli import main
 from mobiroute.vrp import geo, tabular
 from mobiroute.vrp.alns import AlnsConfig, solve
+from mobiroute.vrp.generators import dc_day
 from mobiroute.vrp.model import Instance
-from mobiroute.vrp.solution import Solution
+from mobiroute.vrp.solution import RELOAD, Solution
 from mobiroute.vrp.verify import verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +99,31 @@ def test_a_missing_delivery_is_read_and_left_to_the_verifier() -> None:
     sol = Solution.from_json(json.dumps(plan), inst)
     assert sol.routes[0].nodes == [pair.pickup]
     assert not verify(inst, sol).feasible
+
+
+def test_a_return_to_the_depot_needs_no_number() -> None:
+    inst = dc_day(1, n_stores=24, trips=2)
+    sol = solve(inst, AlnsConfig(iterations=200, seed=1)).solution
+    reloads = {n for vt in inst.vehicle_types for n in vt.reload_nodes}
+    assert sum(1 for r in sol.routes for n in r.nodes if n in reloads) > 1
+    numbered = _by_orders(inst, sol)
+    routes = numbered["routes"]
+    assert isinstance(routes, list)
+    named = [{**r, "stops": [RELOAD if n in reloads else n for n in r["stops"]]} for r in routes]
+    for plan in (named, [routes[0], *named[1:]], [*named[:-1], routes[-1]]):
+        again = Solution.from_json(json.dumps({**numbered, "routes": plan}), inst)
+        first, second = verify(inst, sol), verify(inst, again)
+        assert second.feasible, second.violations
+        assert first.cost.total == second.cost.total
+
+
+def test_a_type_has_only_so_many_returns() -> None:
+    inst = dc_day(1, n_stores=24, trips=2)
+    vt = next(vt for vt in inst.vehicle_types if vt.reload_nodes)
+    trips = [RELOAD] * (len(vt.reload_nodes) + 1)
+    plan = {"routes": [{"vehicle_type": vt.id, "stops": trips}]}
+    with pytest.raises(ValueError, match=f"PLAN_RELOADS_EXCEEDED:{vt.id}"):
+        Solution.from_json(json.dumps(plan), inst)
 
 
 @pytest.mark.parametrize("doc_name", ["tables.md", "tables.ru.md"])

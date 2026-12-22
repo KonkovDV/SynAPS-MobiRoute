@@ -61,12 +61,12 @@ flowchart LR
 
 | Package | Role |
 | --- | --- |
-| `vrp` | rich VRP engine: model (rests, reload stops, speed profiles), readers, input in coordinates with offline or OSRM matrices, constant-time insertion tests, ALNS, a new trip as a place for an order, merges that may free a busy vehicle, vehicle types and refusals chosen in one assignment, moves inside a route when waiting is paid, VRPTW local search, exact re-sequencing of short routes, set partitioning and its LP duals (order prices, vehicle rents), exact CP-SAT, OR-Tools baseline, lateness, live dispatch with drivers' breaks, verifier, route sheets, fleet indicators, SVG |
+| `vrp` | rich VRP engine: model (rests, reload stops, speed profiles), readers, input in coordinates with offline or OSRM matrices, constant-time insertion tests, ALNS, a new trip as a place for an order, merges that may free a busy vehicle, vehicle types and refusals chosen in one assignment, moves inside a route when waiting is paid, VRPTW local search, exact re-sequencing of short routes, set partitioning and its LP duals (order prices, vehicle rents), the price of every window an order could be promised and the promises worth moving together, exact CP-SAT, OR-Tools baseline, lateness, live dispatch with drivers' breaks, verifier, route sheets, fleet indicators, SVG |
 | `benchmarks` | Cordeau (2006) as published: exact CP-SAT and MIP on SCIP/HiGHS/CBC, LP bound, Bellman-Ford verifier; a check that keeps non-comparable gaps out of reports |
 | `domain`, `solvers`, `dispatch`, `validation` | paratransit DARP kernel ([darp-kernel.md](darp-kernel.md)) |
 | `adapters` | synthetic paratransit days, Cordeau adapter, fingerprints |
 | `reporting` | JSON, Markdown, CSV, SVG |
-| `native/mobiroute_native` | Rust (PyO3): `VrpKernel` for the rich VRP (rests whole or split, reloads, rush hours), the assignment of vehicle types, `InsertionEngine` for the paratransit kernel |
+| `native/mobiroute_native` | Rust (PyO3): `VrpKernel` for the rich VRP (rests whole or split, reloads, rush hours), the search for promises to move, the assignment of vehicle types, `InsertionEngine` for the paratransit kernel |
 
 ## Design decisions
 

@@ -18,7 +18,7 @@ from mobiroute.vrp.solution import Route, Solution
 
 NativeRepair = Callable[[Solution, int, float, int, "int | None"], Solution]
 #: Major.minor of ``mobiroute_native`` whose ``VrpKernel`` matches this module.
-KERNEL_ABI = "0.8"
+KERNEL_ABI = "0.9"
 
 
 def _module() -> Any | None:

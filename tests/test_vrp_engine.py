@@ -561,6 +561,28 @@ def test_set_partitioning_returns_a_verified_plan_no_worse(backend: str) -> None
     assert search_objective(inst, sp.solution) <= search_objective(inst, res.solution) + 1e-6
 
 
+@pytest.mark.parametrize("trips", [1, 2])
+def test_narrowing_keeps_the_optimum(trips: int) -> None:
+    from mobiroute.vrp.alns import Alns
+    from mobiroute.vrp.generators import dc_day
+    from mobiroute.vrp.setpart import solve_set_partitioning
+
+    days = [dc_day(seed, n_stores=30, trips=trips) for seed in range(3)]
+    for inst in [*days, cargo_day(3, n_orders=30)]:
+        cfg = AlnsConfig(iterations=250, seed=3, setpart=True, sp_every=10**9, sp_final=False)
+        alns = Alns(inst, cfg)
+        plan = alns.solve().solution
+        assert alns.pool is not None
+        whole = solve_set_partitioning(alns.pool, plan, time_limit=20.0)
+        # From the incumbent, from a poor plan and from none at all.
+        poor = Solution([], set(range(inst.n_requests)))
+        for start in (plan, poor, None):
+            narrow = solve_set_partitioning(alns.pool, start, time_limit=20.0, narrow=True)
+            assert whole.status == narrow.status == "OPTIMAL"
+            assert narrow.objective == pytest.approx(whole.objective, abs=1e-2)
+            assert narrow.solution is not None and verify(inst, narrow.solution).feasible
+
+
 def test_set_partitioning_renumbers_reload_copies() -> None:
     from mobiroute.vrp.alns import Alns
     from mobiroute.vrp.generators import dc_day

@@ -7,8 +7,10 @@ from dataclasses import replace
 
 import pytest
 
+from mobiroute.vrp.alns import AlnsConfig, solve
 from mobiroute.vrp.bundles import BundleSearch
 from mobiroute.vrp.consent import Consent
+from mobiroute.vrp.generators import cargo_day, shuttle_day
 from mobiroute.vrp.insertion import Compiled, regret_repair
 from mobiroute.vrp.model import (
     Instance,
@@ -19,7 +21,7 @@ from mobiroute.vrp.model import (
     single_profile,
 )
 from mobiroute.vrp.promise import Ask, Promises, agreed
-from mobiroute.vrp.solution import Solution, objective
+from mobiroute.vrp.solution import Route, Solution, objective
 from mobiroute.vrp.verify import verify
 from tests.vrp_oracle import RULES, best_plan, tiny_day
 
@@ -64,10 +66,7 @@ def test_every_deal_holds_and_is_worth_what_it_says(rule: str) -> None:
                 first, last = search.hours
                 assert first <= a.window[0] < a.window[1] <= last
                 assert a.window[1] - a.window[0] == pytest.approx(min(60.0, last - first))
-                if a.minutes > 0:
-                    assert a.window[1] > a.now[1]
-                else:
-                    assert a.minutes < 0 and a.window[0] < a.now[0]
+                assert a.window[1] > a.now[1] if a.later else a.window[0] < a.now[0]
             # No plan does better once the same stops are free all day.
             free = [replace(a, window=search.hours) for a in deal.asks]
             assert now - best_plan(agreed(inst, free))[0] >= deal.worth - 1e-4
@@ -112,6 +111,30 @@ def test_a_vehicle_that_no_single_customer_can_save() -> None:
     assert deal.worth > 900.0
 
 
+def test_all_deals_of_a_day_can_be_made_together() -> None:
+    def routes(plan: Solution) -> set[tuple[int, tuple[int, ...]]]:
+        return {(r.vehicle_type, tuple(r.nodes)) for r in plan.used_routes()}
+
+    most = 0
+    for inst in (cargo_day(1, n_orders=60), shuttle_day(1, n_orders=60), shuttle_day(2)):
+        plan = solve(inst, AlnsConfig(iterations=150, seed=1)).solution
+        found = BundleSearch(Compiled(inst), plan).run(300)
+        most = max(most, len(found.deals))
+        base = now = routes(found.plan)
+        left = set(found.plan.unassigned)
+        for deal in found.deals:
+            then = routes(deal.plan)
+            assert base - then <= now  # what one deal changes no other deal touches
+            now = now - (base - then) | (then - base)
+            left -= set(deal.rescued)
+        day = agreed(inst, [ask for deal in found.deals for ask in deal.asks])
+        together = Solution([Route(t, list(nodes)) for t, nodes in sorted(now)], left)
+        assert verify(day, together).feasible
+        saved = objective(inst, found.plan) - objective(day, together)
+        assert saved == pytest.approx(sum(deal.worth for deal in found.deals), abs=1e-3)
+    assert most > 1
+
+
 def test_the_same_question_gets_the_same_answer() -> None:
     inst = tiny_day("plain", 5)
     plan = some_plan(inst, 5)
@@ -138,7 +161,7 @@ def test_an_empty_day_has_no_deals() -> None:
 
 def test_agreeing_changes_only_the_windows_asked_for() -> None:
     inst = tiny_day("plain", 2)
-    ask = Ask(0, 2, (0.0, 0.0), (15.0, 75.0), 10.0)
+    ask = Ask(0, 2, (0.0, 0.0), (15.0, 75.0))
     day = agreed(inst, [ask])
     assert (day.nodes[2].earliest, day.nodes[2].latest) == (15.0, 75.0)
     assert day.nodes[:2] + day.nodes[3:] == inst.nodes[:2] + inst.nodes[3:]

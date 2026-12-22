@@ -62,7 +62,10 @@ def road_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:
     total = c.open_cost[t]
     for a, b in pairwise(seq):
         total += cost[a][b]
-    return total + c.svc_rate[t] * sum(c.s[n] for n in nodes)
+    service = 0.0
+    for n in nodes:  # sum() rounds differently from the kernel
+        service += c.s[n]
+    return total + c.svc_rate[t] * service
 
 
 def route_money(c: Compiled, t: int, nodes: Sequence[int]) -> float:

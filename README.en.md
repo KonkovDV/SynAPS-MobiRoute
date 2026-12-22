@@ -209,6 +209,7 @@ flowchart LR
 | ALNS and guided ejection | [vrp/alns.py](src/mobiroute/vrp/alns.py) |
 | Local search, route merges, vehicle types, new trips, exact re-sequencing of short routes, waiting that is paid for | [vrp/local_search.py](src/mobiroute/vrp/local_search.py), [vrp/merge.py](src/mobiroute/vrp/merge.py), [vrp/fleet.py](src/mobiroute/vrp/fleet.py), [vrp/trips.py](src/mobiroute/vrp/trips.py), [vrp/reseat.py](src/mobiroute/vrp/reseat.py), [vrp/reorder.py](src/mobiroute/vrp/reorder.py) |
 | Set partitioning and dual prices | [vrp/setpart.py](src/mobiroute/vrp/setpart.py), [vrp/prices.py](src/mobiroute/vrp/prices.py) |
+| The price of a promised time, the promises worth moving, discounts for it | [vrp/promise.py](src/mobiroute/vrp/promise.py), [vrp/bundles.py](src/mobiroute/vrp/bundles.py), in Rust [bundles.rs](native/mobiroute_native/src/vrp/bundles.rs), [vrp/consent.py](src/mobiroute/vrp/consent.py) |
 | Exact CP-SAT and MIP models | [vrp/exact.py](src/mobiroute/vrp/exact.py), [benchmarks/cordeau_exact.py](src/mobiroute/benchmarks/cordeau_exact.py) |
 | OR-Tools Routing on the same model | [vrp/ortools_baseline.py](src/mobiroute/vrp/ortools_baseline.py) |
 | Verifier and the driver's schedule | [vrp/verify.py](src/mobiroute/vrp/verify.py), [vrp/schedule.py](src/mobiroute/vrp/schedule.py) |
@@ -432,7 +433,7 @@ truck 5,175. Details are in the
   `RouteMerger`, `TypeAssigner`, `Dispatcher`. A result is a plan
   (`Solution`) together with the verifier's `Verdict`, which does not depend
   on the solver.
-- 1230 tests, 17 of them Hypothesis properties that check hundreds of random
+- 1248 tests, 17 of them Hypothesis properties that check hundreds of random
   routes against the verifier. A separate set tries to break the engine: NaN
   and infinity in the input, a plan with a vehicle type or node that does
   not exist, arbitrary plans from another system, an input file with one

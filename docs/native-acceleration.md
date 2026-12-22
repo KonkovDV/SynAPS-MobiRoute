@@ -2,11 +2,12 @@
 
 [Русская версия](native-acceleration.ru.md)
 
-Three hot paths are compiled with PyO3 (`native/mobiroute_native`):
+Four hot paths are compiled with PyO3 (`native/mobiroute_native`):
 
 | Kernel | Used by | Python reference | Parity tests |
 | --- | --- | --- | --- |
 | `VrpKernel` (`src/vrp.rs`) | `mobiroute.vrp`: regret repair, insertion tests, exact route timing (rests, split breaks, reload stops, time-dependent travel), guided ejection | `vrp/insertion.py`, `Alns._eject_insert` | `tests/test_vrp_native.py` — identical plans and ALNS trajectories, including rests, reloads, split breaks and rush hours |
+| `VrpKernel.explore` (`src/vrp/bundles.rs`) | `mobiroute.vrp`: the search for promises to move together, several searches side by side; not for days with traffic or a shift paid with its waiting | `vrp/bundles.py` | `tests/test_vrp_native.py` — the same routes, found in the same order, at the same price |
 | `min_cost_assignment` (`src/assignment.rs`) | `mobiroute.vrp`: which vehicle type drives which route and which optional orders are refused, in the repair and in merges | `vrp/fleet.py` | `tests/test_vrp_native.py`, `tests/test_vrp_fleet_choice.py` — the same choice among equally cheap ones |
 | `InsertionEngine` (`src/lib.rs`) | paratransit kernel: greedy, beam, ALNS, online insertion | `solvers/insertion_kernel.py` (structure-of-arrays oracle) | `tests/test_insertion_kernel.py`, `test_native_*` |
 
@@ -88,6 +89,15 @@ guess.
    starts from what its removal saves, and a route whose cheapest arcs
    already cost more is skipped (4.85 to 2.22 s on a day with optional
    orders, same plan).
+10. The whole loop, not a call. The search for promises to move together
+   ([vrp/bundles.py](../src/mobiroute/vrp/bundles.py)) destroys and repairs a
+   plan in which an order may leave its window at a price. A kernel called
+   for every repair would still build routes, plans and random draws in
+   Python, so the kernel runs the loop and returns the routes it has seen. A
+   round fell from 2.55 to 0.086 ms on a cargo day of 120 orders and from
+   13.9 to 0.31 ms on a shuttle day of 160: 30 and 44 times on one thread.
+   Four searches side by side on four cores give another 3.2 to 3.4 times.
+   The routes, their order and their prices are those of the reference.
 
 Current cost per iteration ([benchmarks/vrp-speed.md](benchmarks/vrp-speed.md),
 `python benchmark/measure_vrp_speed.py`): Rust is 12× faster on Solomon R101,

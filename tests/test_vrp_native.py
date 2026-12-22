@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import pytest
 
 from mobiroute.vrp import native
 from mobiroute.vrp.alns import AlnsConfig, solve
+from mobiroute.vrp.bundles import BundleSearch, Terms
+from mobiroute.vrp.consent import Consent
 from mobiroute.vrp.generators import cargo_day, dc_day, random_instance
 from mobiroute.vrp.insertion import (
     Compiled,
@@ -18,6 +21,7 @@ from mobiroute.vrp.insertion import (
     regret_repair,
 )
 from mobiroute.vrp.model import Instance
+from mobiroute.vrp.promise import Ask
 from mobiroute.vrp.solution import Solution
 from tests.vrp_oracle import RULES, tiny_day
 
@@ -282,3 +286,70 @@ def test_a_day_of_second_trips_is_the_same_on_both_backends() -> None:
     rs = solve(inst, AlnsConfig(backend="native", iterations=30, seed=3))
     assert py.solution.as_lists() == rs.solution.as_lists()
     assert [p.objective for p in py.trace] == [p.objective for p in rs.trace]
+
+
+@pytest.mark.parametrize("rule", [r for r in RULES if r not in ("traffic", "duty")])
+def test_the_search_for_deals_is_identical_on_both_backends(rule: str) -> None:
+    asked = 0
+    for seed in range(12):
+        inst = tiny_day(rule, seed)
+        c = Compiled(inst)
+        plan = regret_repair(c, Solution([], set(range(inst.n_requests))), noise=0.5, seed=seed)
+        never = frozenset({seed % inst.n_requests} if seed % 3 == 0 else ())
+        consent = Consent(per_ask=1.0, per_hour=5.0 * (seed % 2), call=0.1)
+        fast, slow = (
+            BundleSearch(c, plan, consent=consent, never=never, seed=seed) for _ in range(2)
+        )
+        assert fast.kernel is not None
+        slow.kernel = None
+        assert fast.run(30) == slow.run(30)
+        # The same routes, found in the same order, at the same price.
+        assert list(fast.pool.items()) == list(slow.pool.items())
+        asked += sum(1 for column in fast.pool.values() if column.asks)
+    assert asked or rule == "optional"  # there an order is left out before anybody is asked
+
+
+@pytest.mark.parametrize(
+    "inst",
+    [
+        cargo_day(2, n_orders=30),
+        dc_day(1, n_stores=25, trips=2),
+        random_instance(4, n_requests=20, n_types=3, ride_share=0.5),
+    ],
+    ids=["breaks", "trips", "rides"],
+)
+def test_the_search_for_deals_is_identical_on_a_whole_day(inst: Instance) -> None:
+    c = Compiled(inst)
+    plan = solve(inst, AlnsConfig(iterations=60, seed=1)).solution
+    fast, slow = (BundleSearch(c, plan, seed=5) for _ in range(2))
+    slow.kernel = None
+    assert fast.run(90) == slow.run(90)
+    assert list(fast.pool.items()) == list(slow.pool.items())
+
+
+def test_kernel_rejects_a_malformed_exploration() -> None:
+    inst = cargo_day(1, n_orders=8)
+    c = Compiled(inst)
+    kernel = native.build_kernel(c)
+    search = BundleSearch(c, Solution([], set(range(8))))
+    terms = search._terms()
+
+    def explore(
+        roads: list[tuple[int, list[int], list[Ask]]], left: list[int], terms: Terms
+    ) -> object:
+        return kernel.explore(roads, left, terms, 5, 1.0, 0.9, [1])
+
+    first = c.deliv[0]
+    bad = Ask(8, first, (0.0, 1.0), (2.0, 3.0))
+    for roads, left, wrong, code in (
+        ([(0, [first], [bad])], [], terms, "VRP_KERNEL_SHAPE:asks"),
+        ([(0, [c.n], [])], [], terms, "VRP_KERNEL"),
+        ([], [8], terms, "VRP_KERNEL_REQUEST_OUT_OF_RANGE"),
+        ([], [0], replace(terms, penalty=[]), "VRP_KERNEL_SHAPE:orders"),
+        ([], [0], replace(terms, near=[[9]] * 8), "VRP_KERNEL_REQUEST_OUT_OF_RANGE"),
+        ([], [0], replace(terms, max_reloads=[]), "VRP_KERNEL_SHAPE:reloads"),
+        ([], [0], replace(terms, grid=0.0), "VRP_KERNEL_SHAPE:hours"),
+    ):
+        with pytest.raises(ValueError, match=code):
+            explore(roads, left, wrong)  # type: ignore[arg-type]
+    assert explore([], list(range(8)), terms)

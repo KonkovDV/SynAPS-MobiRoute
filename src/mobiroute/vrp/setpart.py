@@ -23,12 +23,28 @@ The pool keeps, for each vehicle type and set of orders, the cheapest stop
 sequence seen. The model is solved by CP-SAT (default; one worker and a
 deterministic time budget, so runs repeat exactly) or by a MIP solver
 through OR-Tools (SCIP, HiGHS, CBC) for comparison.
+
+**Narrowing.** Most columns cannot be part of the best plan, and the linear
+relaxation says which. With optimal duals the money of any plan is
+
+.. math::
+
+    V = V_{LP} + \\sum_\\rho \\bar c_\\rho x_\\rho + (\\text{terms} \\ge 0),
+
+where every reduced cost :math:`\\bar c_\\rho` is non-negative, so a plan that
+costs at most :math:`V_{LP} + g` uses only columns with
+:math:`\\bar c_\\rho \\le g`. ``narrow`` solves the model over the columns within
+a small :math:`g` first. An optimum that costs no more than :math:`V_{LP} + g`
+is the optimum of the whole pool; otherwise :math:`g` grows, at most to the
+distance between that optimum and :math:`V_{LP}`, which no better plan exceeds.
 """
 
 from __future__ import annotations
 
+import math
 import time
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from mobiroute.vrp.fleet import route_money
@@ -38,6 +54,9 @@ from mobiroute.vrp.solution import MUST_SERVE_PENALTY, Route, Solution
 SpBackend = Literal["CP-SAT", "SCIP", "HIGHS", "CBC"]
 #: CP-SAT needs integer costs: money is scaled to thousandths.
 SCALE = 1000.0
+#: First guess of the integrality gap when narrowing, as a share of the LP
+#: value, and how fast it grows.
+GUESS, GROWTH = 0.0015, 3.0
 
 
 class RoutePool:
@@ -67,11 +86,48 @@ class RoutePool:
                 return
             self.columns[key] = (money, seq[1])
 
+    def put(self, key: tuple[int, tuple[int, ...]], nodes: tuple[int, ...], money: float) -> bool:
+        """Add a route at the caller's price; whether it is now the cheapest for its orders."""
+        self._seen.add((key[0], nodes))
+        old = self.columns.get(key)
+        if old is not None and money >= old[0] - 1e-9:
+            return False
+        self.columns[key] = (money, nodes)
+        return True
+
     def add(self, sol: Solution) -> None:
         for route in sol.routes:
             self.add_route(route.vehicle_type, route.nodes)
         if len(self._seen) > 4 * self.max_columns:
             self._seen.clear()
+
+
+@dataclass(frozen=True, slots=True)
+class _Model:
+    """The integer program over a list of columns, given by their numbers."""
+
+    costs: list[float]
+    #: Columns that serve each order, and the orders that may be left out.
+    cover: list[list[int]]
+    optional: list[bool]
+    #: Columns of each vehicle type.
+    by_type: list[list[int]]
+    #: ``(uses per column, copies)`` of reload stops that could run out.
+    shared: list[tuple[list[tuple[int, int]], int]]
+    #: Columns of the incumbent.
+    hint: set[int]
+
+    def only(self, columns: Sequence[bool]) -> _Model:
+        """The same program over some of the columns."""
+        return replace(
+            self,
+            cover=[[k for k in cols if columns[k]] for cols in self.cover],
+            by_type=[[k for k in cols if columns[k]] for cols in self.by_type],
+            shared=[([u for u in used if columns[u[0]]], size) for used, size in self.shared],
+        )
+
+    def used(self) -> list[int]:
+        return sorted(k for cols in self.by_type for k in cols)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +149,7 @@ def solve_set_partitioning(
     deterministic: bool = True,
     workers: int = 1,
     linearization: int = 2,
+    narrow: bool = False,
 ) -> SpResult:
     """Best plan made of pool routes (see module docstring).
 
@@ -102,6 +159,8 @@ def solve_set_partitioning(
     LP relaxation of the whole model, which is what proves set-partitioning
     optima (on one worker, level 1 left the R101 pool unproven after 10 s,
     level 2 proves it in 0.13 s; see ``benchmark/setpart_study.py``).
+    ``narrow`` drops the columns the linear relaxation rules out first: the
+    same optimum, sooner. Among plans of equal cost the choice may differ.
     """
     c = pool.c
     if incumbent is not None:
@@ -152,24 +211,14 @@ def solve_set_partitioning(
                 key = (route.vehicle_type, tuple(sorted(c.requests_of(route.nodes))))
                 if key in lookup:
                     hint.add(lookup[key])
-    if backend == "CP-SAT":
-        chosen, status = _solve_cpsat(
-            c,
-            cover,
-            optional,
-            by_type,
-            shared,
-            costs,
-            hint,
-            time_limit,
-            deterministic,
-            workers,
-            linearization,
-        )
-    else:
-        chosen, status = _solve_mip(
-            c, cover, optional, by_type, shared, costs, hint, time_limit, backend
-        )
+    model = _Model(costs, cover, optional, by_type, shared, hint)
+
+    def solve(part: _Model) -> tuple[list[int] | None, str]:
+        if backend == "CP-SAT":
+            return _solve_cpsat(c, part, time_limit, deterministic, workers, linearization)
+        return _solve_mip(c, part, time_limit, backend)
+
+    chosen, status = _narrowed(c, model, solve) if narrow else solve(model)
     seconds = time.perf_counter() - started
     if chosen is None:
         return SpResult(None, None, status, seconds, len(keys), backend)
@@ -191,14 +240,80 @@ def solve_set_partitioning(
     return SpResult(sol, value, status, seconds, len(keys), backend)
 
 
+def _value(c: Compiled, model: _Model, chosen: Sequence[int]) -> float:
+    """Money of the plan made of these columns."""
+    inside = set(chosen)
+    left = [r for r, cols in enumerate(model.cover) if inside.isdisjoint(cols)]
+    return sum(model.costs[k] for k in chosen) + sum(c.penalty[r] for r in left)
+
+
+def _narrowed(
+    c: Compiled, model: _Model, solve: Callable[[_Model], tuple[list[int] | None, str]]
+) -> tuple[list[int] | None, str]:
+    """Solve over the columns within a gap that grows until the optimum lies inside it."""
+    bound = _reduced_costs(c, model)
+    if bound is None:
+        return solve(model)
+    low, reduced = bound
+    slack = 1e-6 * max(1.0, abs(low))
+    gap = GUESS * abs(low)
+    best = sorted(model.hint) or None
+    over = math.inf if best is None else _value(c, model, best) - low
+    while True:
+        gap = min(gap, over)  # no better plan is further from the bound than this one
+        columns = [cost <= gap + slack or k in model.hint for k, cost in enumerate(reduced)]
+        chosen, status = solve(model.only(columns))
+        if chosen is not None and _value(c, model, chosen) - low <= over + slack:
+            best = chosen
+            over = _value(c, model, chosen) - low
+            model = replace(model, hint=set(chosen))
+        if status != "OPTIMAL":
+            return best, status if best is None else "FEASIBLE"
+        if over <= gap + slack or all(columns):
+            return best, status
+        gap *= GROWTH
+
+
+def _reduced_costs(c: Compiled, model: _Model) -> tuple[float, list[float]] | None:
+    """Value of the linear relaxation and the reduced cost of every column."""
+    from ortools.linear_solver import pywraplp
+
+    solver: Any = pywraplp.Solver.CreateSolver("GLOP")
+    inf = solver.infinity()
+    money = solver.Objective()
+    money.SetMinimization()
+    x = [solver.NumVar(0.0, inf, "") for _ in model.costs]
+    for var, cost in zip(x, model.costs, strict=True):
+        money.SetCoefficient(var, cost)
+    alone = 0.0  # orders no column serves
+    for r, cols in enumerate(model.cover):
+        if not cols:
+            alone += c.penalty[r]
+            continue
+        row = solver.Constraint(1.0, 1.0)
+        for k in cols:
+            row.SetCoefficient(x[k], 1.0)
+        if model.optional[r]:
+            out = solver.NumVar(0.0, inf, "")
+            money.SetCoefficient(out, c.penalty[r])
+            row.SetCoefficient(out, 1.0)
+    for t, cols in enumerate(model.by_type):
+        if len(cols) > c.count[t]:
+            row = solver.Constraint(-inf, float(c.count[t]))
+            for k in cols:
+                row.SetCoefficient(x[k], 1.0)
+    for used, size in model.shared:
+        row = solver.Constraint(-inf, float(size))
+        for k, n in used:
+            row.SetCoefficient(x[k], float(n))
+    if solver.Solve() != pywraplp.Solver.OPTIMAL:
+        return None
+    return money.Value() + alone, [var.reduced_cost() for var in x]
+
+
 def _solve_cpsat(
     c: Compiled,
-    cover: list[list[int]],
-    optional: list[bool],
-    by_type: list[list[int]],
-    shared: list[tuple[list[tuple[int, int]], int]],
-    costs: list[float],
-    hint: set[int],
+    model: _Model,
     time_limit: float,
     deterministic: bool,
     workers: int,
@@ -206,28 +321,28 @@ def _solve_cpsat(
 ) -> tuple[list[int] | None, str]:
     from ortools.sat.python import cp_model
 
-    model = cp_model.CpModel()
-    x = [model.new_bool_var(f"x{k}") for k in range(len(costs))]
+    program = cp_model.CpModel()
+    x = {k: program.new_bool_var(f"x{k}") for k in model.used()}
     y: dict[int, Any] = {}
-    for r, cols in enumerate(cover):
+    for r, cols in enumerate(model.cover):
         if not cols:
             continue
-        if optional[r]:
-            y[r] = model.new_bool_var(f"y{r}")
-            model.add(sum(x[k] for k in cols) + y[r] == 1)
+        if model.optional[r]:
+            y[r] = program.new_bool_var(f"y{r}")
+            program.add(sum(x[k] for k in cols) + y[r] == 1)
         else:
-            model.add(sum(x[k] for k in cols) == 1)
-    for t, cols in enumerate(by_type):
+            program.add(sum(x[k] for k in cols) == 1)
+    for t, cols in enumerate(model.by_type):
         if cols and len(cols) > c.count[t]:
-            model.add(sum(x[k] for k in cols) <= c.count[t])
-    for used, size in shared:
-        model.add(sum(n * x[k] for k, n in used) <= size)
-    model.minimize(
-        sum(round(SCALE * costs[k]) * x[k] for k in range(len(costs)))
+            program.add(sum(x[k] for k in cols) <= c.count[t])
+    for used, size in model.shared:
+        program.add(sum(n * x[k] for k, n in used) <= size)
+    program.minimize(
+        sum(round(SCALE * model.costs[k]) * var for k, var in x.items())
         + sum(round(SCALE * c.penalty[r]) * var for r, var in y.items())
     )
-    for k, var in enumerate(x):
-        model.add_hint(var, k in hint)
+    for k, var in x.items():
+        program.add_hint(var, k in model.hint)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = workers
     solver.parameters.linearization_level = linearization
@@ -236,23 +351,15 @@ def _solve_cpsat(
         solver.parameters.max_deterministic_time = time_limit
     else:
         solver.parameters.max_time_in_seconds = time_limit
-    code = solver.solve(model)
+    code = solver.solve(program)
     status = solver.status_name(code)
     if code not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, status
-    return [k for k, var in enumerate(x) if solver.value(var)], status
+    return [k for k, var in x.items() if solver.value(var)], status
 
 
 def _solve_mip(
-    c: Compiled,
-    cover: list[list[int]],
-    optional: list[bool],
-    by_type: list[list[int]],
-    shared: list[tuple[list[tuple[int, int]], int]],
-    costs: list[float],
-    hint: set[int],
-    time_limit: float,
-    backend: str,
+    c: Compiled, model: _Model, time_limit: float, backend: str
 ) -> tuple[list[int] | None, str]:
     from ortools.linear_solver import pywraplp
 
@@ -260,28 +367,28 @@ def _solve_mip(
     if solver is None:
         return None, f"{backend}_UNAVAILABLE"
     solver.SetNumThreads(1)
-    x = [solver.BoolVar(f"x{k}") for k in range(len(costs))]
+    x = {k: solver.BoolVar(f"x{k}") for k in model.used()}
     y: dict[int, Any] = {}
-    for r, cols in enumerate(cover):
+    for r, cols in enumerate(model.cover):
         if not cols:
             continue
-        if optional[r]:
+        if model.optional[r]:
             y[r] = solver.BoolVar(f"y{r}")
             solver.Add(sum(x[k] for k in cols) + y[r] == 1)
         else:
             solver.Add(sum(x[k] for k in cols) == 1)
-    for t, cols in enumerate(by_type):
+    for t, cols in enumerate(model.by_type):
         if cols and len(cols) > c.count[t]:
             solver.Add(sum(x[k] for k in cols) <= c.count[t])
-    for used, size in shared:
+    for used, size in model.shared:
         solver.Add(sum(n * x[k] for k, n in used) <= size)
     solver.Minimize(
-        sum(costs[k] * x[k] for k in range(len(costs)))
+        sum(model.costs[k] * var for k, var in x.items())
         + sum(c.penalty[r] * var for r, var in y.items())
     )
     # OR-Tools 9.15 crashes when HiGHS is given a hint, so HiGHS starts cold.
-    if hint and backend != "HIGHS":
-        solver.SetHint(x, [1.0 if k in hint else 0.0 for k in range(len(x))])
+    if model.hint and backend != "HIGHS":
+        solver.SetHint(list(x.values()), [1.0 if k in model.hint else 0.0 for k in x])
     solver.SetTimeLimit(int(time_limit * 1000))
     # Prove optimality, not the default 0.01% relative gap: with a vehicle
     # penalty in the costs that tolerance hides real differences.
@@ -297,7 +404,7 @@ def _solve_mip(
     status = names.get(code, f"CODE_{code}")
     if code not in (pywraplp.Solver.OPTIMAL, pywraplp.Solver.FEASIBLE):
         return None, status
-    return [k for k, var in enumerate(x) if var.solution_value() > 0.5], status
+    return [k for k, var in x.items() if var.solution_value() > 0.5], status
 
 
 def _reload_classes(c: Compiled) -> tuple[list[list[int]], dict[int, int]]:

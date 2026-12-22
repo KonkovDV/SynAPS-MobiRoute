@@ -148,7 +148,8 @@ Depots, one row per depot:
 
 An actual plan is written by order numbers; the engine's own node numbers
 are not needed. The first time an order appears on a route is its first
-stop (the pickup, or the only stop), the second time its delivery:
+stop (the pickup, or the only stop), the second time its delivery. A van
+that comes back to the depot for a second load has `"reload"` there:
 
 ```json
 {
@@ -164,7 +165,8 @@ stop (the pickup, or the only stop), the second time its delivery:
 plan by the same rules, and `vrp-compare --plans client=DIR` compares the
 engine's plans with it ([comparison](compare.md)). A third appearance of a
 pickup-and-delivery order is `PLAN_ORDER_STOPS_EXCEEDED`, an unknown number
-`PLAN_UNKNOWN_ORDER`. A plan that breaks a rule (no delivery, an order on
+`PLAN_UNKNOWN_ORDER`, more returns than the vehicles of a type may make
+`PLAN_RELOADS_EXCEEDED`. A plan that breaks a rule (no delivery, an order on
 two vehicles) is read as it is: judging it is the verifier's job.
 
 ## Errors

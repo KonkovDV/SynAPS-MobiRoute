@@ -15,8 +15,21 @@
   best plan at several prices of consent. The discounts, the odds and the
   order of the calls follow from one number per customer, learned from
   answers (`vrp/consent.py`); what a set is worth at most does not depend on
-  it. Checked against an enumeration of every insertion on days of nine kinds,
-  and every plan by the verifier.
+  it. No offer buys more than 95 % certainty: the last percent would cost more
+  than everything before it. Checked against an enumeration of every insertion
+  on days of nine kinds, and every plan by the verifier.
+- That search runs in the kernel (`src/vrp/bundles.rs`, kernel 0.9.0): the
+  whole loop, not one call of it, 30 times faster on a cargo day and 44 times
+  on a shuttle day with one thread, and four searches run side by side. Same
+  routes, same order, same prices as the reference in Python.
+- Set partitioning can leave out the routes that cannot matter
+  (`narrow=True`, used by that search). A route whose reduced cost in the LP
+  is above the gap between the LP bound and a known plan is in no better plan,
+  so the exact model gets a small part of the pool and the optimum stays the
+  same.
+- A plan written with order numbers can name a return to the depot:
+  `"reload"` between the trips of a van. Such plans needed the engine's own
+  node number there.
 - A road matrix is asked for by place, not by stop. A supplier or a dock comes
   up in many orders, and every stop there was a row and a column of its own:
   200 orders from one warehouse made a table of 401 points, now of 201 places,

@@ -17,21 +17,25 @@ limits, shifts, breaks, second trips, traffic.
 What an ask takes depends on the stake, the money the deal keeps. The search
 runs in stages with a growing stake: while asks are cheap it empties whole
 routes, and as they grow dearer the asks a deal can do without are taken
-back.
+back. In every stage a few searches start from the same plan and take
+different turns; the kernel runs them side by side.
 
-**Composing.** Every route seen is kept with its asks. After each stage the
-set-partitioning model of :mod:`mobiroute.vrp.setpart` picks the best plan
-made of them at the current stake, and the next stage starts there. The same
-model over the routes without asks gives the best plan that asks nobody;
-deals are measured against that one, since a discount must not buy what the
-plan could do for free.
+**Composing.** The routes of every plan accepted are kept with their asks.
+After each stage the set-partitioning model of :mod:`mobiroute.vrp.setpart`
+picks the best plan made of them at the current stake, and the next stage
+starts there. The same model over the routes without asks gives the best plan
+that asks nobody; deals are measured against that one, since a discount must
+not buy what the plan could do for free.
 
-**Deals.** The best plan found is compared with that one route by route.
-Routes that share an order, before or after, belong together; the connected
-groups are changes that can be made one without the other. A group with asks
-is a deal: its worth is the money of its routes before less their money
-after. A group that lacks a vehicle is joined with the change that sets one
-free, so every deal can be made on its own.
+**Deals.** The plan composed at every stake is compared with that one route by
+route. Routes that share an order, before or after, belong together; the
+connected groups are changes that can be made one without the other. A group
+with asks is a deal: its worth is the money of its routes before less their
+money after. A group that lacks a vehicle is joined with the change that sets
+one free, so every deal can be made on its own. A large deal is best at a high
+stake and a small one at a low stake, so the deals of all plans are put
+together: a small exact model picks those that do not touch each other's
+orders and are expected to save most.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ from dataclasses import dataclass
 from mobiroute.vrp.consent import Consent, Offer
 from mobiroute.vrp.fleet import road_money
 from mobiroute.vrp.insertion import (
+    EPS,
     Compiled,
     RouteState,
     SplitMix64,
@@ -53,6 +58,7 @@ from mobiroute.vrp.insertion import (
     remainder_ok,
     tidy_reloads,
 )
+from mobiroute.vrp.native import build_kernel
 from mobiroute.vrp.promise import (
     PAYS,
     Ask,
@@ -78,6 +84,12 @@ TIMID, BOLD = 0.0005, 0.03
 HOT, COLD = 0.004, 0.0002
 #: Most orders one round takes out of a single route.
 STRETCH = 12
+#: Searches side by side in every stage.
+CHAINS = 4
+#: Deterministic time for one composition, about a second per unit.
+EFFORT = 0.3
+#: Rounds of every search by default: with the kernel, and without it.
+ROUNDS, FEW_ROUNDS = 24_000, 1_200
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +100,8 @@ class Found:
     plan: Solution
     #: What it saves against the plan the search started from.
     free: float
-    #: Changes of ``plan`` that need consent, best expected gain first.
+    #: Changes of ``plan`` that need consent, best expected gain first. Any of
+    #: them can be made without the others.
     deals: tuple[Deal, ...]
 
 
@@ -100,6 +113,27 @@ class _Column:
     nodes: tuple[int, ...]
     asks: tuple[Ask, ...]
     money: float
+    #: Its orders, sorted, and the minutes of its asks: every composition needs them.
+    orders: tuple[int, ...]
+    minutes: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Terms:
+    """What the kernel needs to know beside the day itself."""
+
+    penalty: list[float]
+    never: list[bool]
+    near: list[list[int]]
+    reload_nodes: Sequence[Sequence[int]]
+    max_reloads: list[int]
+    hours: Window
+    width: float
+    grid: float
+    per_ask: float
+    per_hour: float
+    call: float
+    stake: float
 
 
 class _Road:
@@ -113,6 +147,7 @@ class _Road:
         self.t = t
         self.nodes = tuple(nodes)
         self.asks = asks
+        #: What its asks take from a deal.
         self.takes = takes
         self.money = road_money(c, t, nodes) + paid_waiting(c, t, nodes) if nodes else 0.0
         #: Built when an order is first tried here.
@@ -169,53 +204,83 @@ class BundleSearch:
         self.seed = seed
         self.stake = 0.0
         self.near = _neighbours(c)
+        # The kernel has neither traffic nor paid waiting here.
+        self.kernel = None if c.has_traffic or c.inst.time_cost == "duty" else build_kernel(c)
         self.pool: dict[tuple[int, tuple[int, ...], tuple[Window, ...]], _Column] = {}
-        today = [_Column(r.vehicle_type, tuple(r.nodes), (), 0.0) for r in plan.routes if r.nodes]
-        served = {q for r in today for q in c.requests_of(r.nodes)}
-        self.today = self._plan(today, set(range(c.inst.n_requests)) - served)
+        self.known: list[tuple[list[_Column], set[int], float]] = []
+        self._memo: dict[tuple[float, float], float] = {}
+        today = [(r.vehicle_type, tuple(r.nodes)) for r in plan.routes if r.nodes]
+        served = {q for _, nodes in today for q in c.requests_of(nodes)}
+        left = sorted(set(range(c.inst.n_requests)) - served)
+        self.today = self._sum([self._road(t, nodes, ()) for t, nodes in today], left)
 
-    def run(self, rounds: int = 1200) -> Found:
-        """The deals of the best plan found in this many rounds of destroy and repair."""
+    def run(self, rounds: int | None = None) -> Found:
+        """The deals of the best plan found.
+
+        Each of the ``CHAINS`` searches makes this many rounds of destroy and
+        repair, shared among the stages. More rounds find dearer deals.
+        """
+        if rounds is None:
+            rounds = FEW_ROUNDS if self.kernel is None else ROUNDS
         scale = sum(r.money for r in self.today.roads)
         if not scale:
-            return self._split(self.today, self.today)
+            return self._found(self.today, [])
         stakes = [scale * TIMID * (BOLD / TIMID) ** (k / (STAGES - 1)) for k in range(STAGES)]
         plan = self.today
+        self._know(self._columns(self.today.roads))
         for k, stake in enumerate(stakes):
             self.stake = stake
-            now = self._plan([_column(r) for r in plan.roads], plan.left)
+            now = self._plan(self._columns(plan.roads), plan.left)
             share = rounds * (k + 1) // STAGES - rounds * k // STAGES
-            self._explore(now, share, scale, SplitMix64(self.seed * STAGES + k))
+            first = (self.seed * STAGES + k) * CHAINS
+            self._explore(now, share, scale, range(first, first + CHAINS))
             plan = self._compose()
         base = self._compose(asking=False)
-        best, best_gain = base, 0.0
+        parts: list[tuple[_Plan, list[_Group]]] = []
         for stake in stakes:
             self.stake = stake
             plan = self._compose()
-            gain = self._gain(base, plan)
-            if gain > best_gain + PAYS:
-                best, best_gain = plan, gain
-        return self._split(base, best)
+            parts += [(plan, part) for part in self._parts(base, plan)]
+        return self._found(base, parts)
 
     # -- plans ----------------------------------------------------------------
 
     def _road(self, t: int, nodes: Sequence[int], asks: tuple[Ask, ...]) -> _Road:
-        road = _Road(self.c, t, nodes, asks, sum(self._takes(a.minutes) for a in asks))
-        key = (t, road.nodes, tuple(a.window for a in asks))
-        if nodes and key not in self.pool:
-            self.pool[key] = _column(road)
-        return road
+        takes = _add(0.0, (self._takes(a.minutes) for a in asks))
+        return _Road(self.c, t, nodes, asks, takes)
 
     def _plan(self, columns: Iterable[_Column], left: Iterable[int]) -> _Plan:
         """These routes as a plan under search, priced at the current stake."""
         columns = list(columns)
         self._use(columns)
-        return self._sum([self._road(x.t, x.nodes, x.asks) for x in columns], left)
+        roads = [self._road(x.t, x.nodes, x.asks) for x in columns]
+        self._columns(roads)
+        return self._sum(roads, left)
+
+    def _columns(self, roads: Iterable[_Road]) -> list[_Column]:
+        """These routes in the pool; the ones it has not seen join it."""
+        return [self._keep(road.t, road.nodes, road.asks, road.money) for road in roads]
+
+    def _keep(self, t: int, nodes: tuple[int, ...], asks: tuple[Ask, ...], money: float) -> _Column:
+        key = (t, nodes, tuple(a.window for a in asks))
+        column = self.pool.get(key)
+        if column is None:
+            orders = tuple(sorted(self.base.requests_of(nodes)))
+            column = _Column(t, nodes, asks, money, orders, tuple(a.minutes for a in asks))
+            self.pool[key] = column
+        return column
+
+    def _know(self, columns: list[_Column]) -> None:
+        """Remember a whole plan: composing starts from the best one known."""
+        served = {r for x in columns for r in x.orders}
+        left = set(range(self.base.inst.n_requests)) - served
+        money = sum(x.money for x in columns) + sum(self.base.penalty[r] for r in sorted(left))
+        self.known.append((columns, left, money))
 
     def _sum(self, roads: list[_Road], left: Iterable[int]) -> _Plan:
         left = sorted(left)
-        money = sum(r.money for r in roads) + sum(self.base.penalty[r] for r in left)
-        return _Plan(roads, left, money, money + sum(r.takes for r in roads))
+        money = _add(_add(0.0, (r.money for r in roads)), (self.base.penalty[r] for r in left))
+        return _Plan(roads, left, money, _add(money, (r.takes for r in roads)))
 
     def _use(self, roads: Iterable[_Road | _Column]) -> None:
         """Write the windows these routes agreed on into the working copy."""
@@ -225,21 +290,70 @@ class BundleSearch:
                 self.c.e[a.node], self.c.l[a.node] = a.window
 
     def _takes(self, minutes: float) -> float:
-        return self.consent.takes(minutes, self.stake)
+        key = (minutes, self.stake)
+        takes = self._memo.get(key)
+        if takes is None:
+            takes = self._memo[key] = self.consent.takes(minutes, self.stake)
+        return takes
 
     # -- exploring --------------------------------------------------------------
 
-    def _explore(self, now: _Plan, rounds: int, scale: float, rng: SplitMix64) -> None:
-        """Destroy and repair with annealing; every route seen goes to the pool."""
-        self.empty = [self._road(t, (), ()) for t in range(self.base.n_types)]
+    def _explore(self, now: _Plan, rounds: int, scale: float, seeds: Sequence[int]) -> None:
+        """Destroy and repair with annealing, once per seed.
+
+        The routes of every plan accepted go to the pool. The kernel returns
+        the same routes in the same order.
+        """
         heat = scale * HOT
         cooling = (COLD / HOT) ** (1.0 / max(1, rounds - 1))
+        if self.kernel is not None:
+            roads = [(r.t, r.nodes, r.asks) for r in now.roads]
+            found = self.kernel.explore(
+                roads, now.left, self._terms(), rounds, heat, cooling, list(seeds)
+            )
+            for rows, best in found:
+                columns = [
+                    self._keep(t, tuple(nodes), tuple(Ask(*a) for a in asks), money)
+                    for t, nodes, asks, money in rows
+                ]
+                self._know([columns[k] for k in best])
+            return
+        for seed in seeds:
+            self._search(now, rounds, heat, cooling, SplitMix64(seed))
+
+    def _terms(self) -> Terms:
+        c, consent = self.base, self.consent
+        return Terms(
+            penalty=c.penalty,
+            never=[r in self.never for r in range(c.inst.n_requests)],
+            near=self.near,
+            reload_nodes=c.reload_nodes,
+            max_reloads=c.max_reloads,
+            hours=self.hours,
+            width=self.width,
+            grid=self.grid,
+            per_ask=consent.per_ask,
+            per_hour=consent.per_hour,
+            call=consent.call,
+            stake=self.stake,
+        )
+
+    def _search(
+        self, now: _Plan, rounds: int, heat: float, cooling: float, rng: SplitMix64
+    ) -> None:
+        self._use(now.roads)
+        self.empty = [self._road(t, (), ()) for t in range(self.base.n_types)]
+        best = now
         for _ in range(rounds):
             new = self._round(now, rng)
             worse = new.value - now.value
             if worse <= 0.0 or rng.uniform() < math.exp(-worse / heat):
                 now = new
+                self._columns(now.roads)
+                if now.value < best.value:
+                    best = now
             heat *= cooling
+        self._know(self._columns(best.roads))
 
     def _round(self, now: _Plan, rng: SplitMix64) -> _Plan:
         c = self.c
@@ -337,10 +451,10 @@ class BundleSearch:
     def _best(self, r: int, road: _Road) -> _Place | None:
         """The cheapest place for ``r`` in this route, with the promise kept or moved."""
         if r not in road.memo:
-            road.memo[r] = self._search(r, road) if road.t in self.c.allowed[r] else None
+            road.memo[r] = self._place(r, road) if road.t in self.c.allowed[r] else None
         return road.memo[r]
 
-    def _search(self, r: int, road: _Road) -> _Place | None:
+    def _place(self, r: int, road: _Road) -> _Place | None:
         c, t = self.c, road.t
         if road.slots is None:
             road.slots = slots_of(c, 0, t, road.nodes, set(road.nodes))
@@ -371,7 +485,8 @@ class BundleSearch:
                             window = ask_window(
                                 start, away > 0.0, self.width, self.grid, self.hours
                             )
-                            ask, takes = Ask(r, u, now, window, away), self._takes(away)
+                            ask = Ask(r, u, now, window)
+                            takes = self._takes(ask.minutes)
                         money = spot.price(*window)
                         if money is not None and money + takes < total:
                             total = money + takes
@@ -385,46 +500,54 @@ class BundleSearch:
     def _hopeful(
         self, st: RouteState, r: int, u: int, i: int, j: int, now: Window, room: float
     ) -> bool:
-        """Whether the place may cost less than ``room`` for the ask it needs at least."""
+        """Whether the ask this place needs may take less than ``room``.
+
+        The moments known here may be more than the route allows, so the
+        change is the least any part of them can ask for.
+        """
         if self.c.speed[st.t] is not None:
             return True
         start = placed_range(self.c, st, r, u, i, j)
         if start is None:
             return False
-        away = max(start[0] - now[1], now[0] - start[1])
-        return away <= 0.0 or self._takes(away) < room
+        if start[0] > now[1] + EPS:
+            away = min(start[0] - self.grid, self.hours[1] - self.width) - now[1]
+        elif start[1] < now[0] - EPS:
+            away = now[0] - max(start[1] + self.grid, self.hours[0] + self.width)
+        else:
+            return True
+        return self._takes(max(0.0, away - EPS)) < room
 
     # -- composing --------------------------------------------------------------
 
     def _compose(self, *, asking: bool = True) -> _Plan:
         """The best plan made of the routes seen, at the current stake."""
-        c = self.base
-        pool = RoutePool(c)
+        pool = RoutePool(self.base)
         seen: dict[tuple[int, tuple[int, ...]], _Column] = {}
-        for column in self.pool.values():
-            if column.asks and not asking:
-                continue
-            key = (column.t, tuple(sorted(c.requests_of(column.nodes))))
-            value = column.money + sum(self._takes(a.minutes) for a in column.asks)
-            old = pool.columns.get(key)
-            if old is None or value < old[0] - 1e-9:
-                pool.columns[key] = (value, column.nodes)
-                seen[key] = column
-        today = Solution([Route(r.t, list(r.nodes)) for r in self.today.roads], {*self.today.left})
-        plan = solve_set_partitioning(pool, today, time_limit=2.0).solution
-        if plan is None:
-            return self.today
-        columns = [
-            seen[route.vehicle_type, tuple(sorted(c.requests_of(route.nodes)))]
-            for route in plan.routes
-        ]
-        return self._plan(columns, plan.unassigned)
+        for x in self.pool.values():
+            key = (x.t, x.orders)
+            if (asking or not x.asks) and pool.put(key, x.nodes, x.money + self._taken(x)):
+                seen[key] = x
+        columns, left, _ = min(
+            (p for p in self.known if asking or not any(x.asks for x in p[0])),
+            key=lambda p: p[2] + sum(self._taken(x) for x in p[0]),
+        )
+        start = Solution([Route(x.t, list(x.nodes)) for x in columns], set(left))
+        found = solve_set_partitioning(pool, start, time_limit=EFFORT, narrow=True).solution
+        if found is not None:
+            orders_of = self.base.requests_of
+            columns = [
+                seen[r.vehicle_type, tuple(sorted(orders_of(r.nodes)))] for r in found.routes
+            ]
+            left = found.unassigned
+            self._know(columns)
+        return self._plan(columns, left)
+
+    def _taken(self, x: _Column) -> float:
+        """What the asks of a route take from a deal."""
+        return _add(0.0, map(self._takes, x.minutes))
 
     # -- deals ------------------------------------------------------------------
-
-    def _gain(self, base: _Plan, plan: _Plan) -> float:
-        """What the day is expected to save by the deals that lead from ``base`` to ``plan``."""
-        return sum(max(0.0, self._offer(part).expected) for part in self._parts(base, plan))
 
     def _offer(self, part: Sequence[_Group]) -> Offer:
         worth = sum(g.worth for g in part)
@@ -432,12 +555,13 @@ class BundleSearch:
 
     def _parts(self, base: _Plan, plan: _Plan) -> list[list[_Group]]:
         """The changes that need asking, joined until each fits the fleet on its own."""
+        room = self._room(base)
         groups = _groups(self.base, base, plan)
         quiet = [g for g in groups if not g.asks]
         parts = [[g] for g in groups if g.asks]
         k = 0
         while k < len(parts):
-            short = self._short(base, parts[k])
+            short = _short(room, parts[k])
             if short is None:
                 k += 1
                 continue
@@ -460,35 +584,34 @@ class BundleSearch:
             k = 0
         for g in quiet:  # what pays once a deal has set a vehicle free
             if g.worth > PAYS and not any(g in part for part in parts):
-                room = [part for part in parts if self._short(base, [*part, g]) is None]
-                if room:
-                    room[0].append(g)
+                part = next((q for q in parts if _short(room, [*q, g]) is None), None)
+                if part is not None:
+                    part.append(g)
         return parts
 
-    def _short(self, base: _Plan, part: Sequence[_Group]) -> int | None:
-        """A vehicle type, or its reload stops, that the plan with these changes lacks."""
+    def _room(self, base: _Plan) -> list[int]:
+        """Vehicles of every type, then reload stops of every type, that the plan leaves unused."""
         c = self.base
-        have = [*c.count, *(len(stops) for stops in c.reload_nodes)]
-        for x, room in enumerate(have):
-            used = sum(_needs(c, r)[x] for r in base.roads) + sum(g.needs[x] for g in part)
-            if used > room and any(g.needs[x] > 0 for g in part):
-                return x
-        return None
+        room = [*c.count, *(len(stops) for stops in c.reload_nodes)]
+        for road in base.roads:
+            room = [v - w for v, w in zip(room, _needs(c, road), strict=True)]
+        return room
 
-    def _split(self, base: _Plan, best: _Plan) -> Found:
-        """The plan without asking, and the changes that need asking, best first."""
+    def _found(self, base: _Plan, parts: Sequence[tuple[_Plan, list[_Group]]]) -> Found:
+        """The plan that asks nobody and the deals worth calling about, best first."""
+        offers = [(self._offer(part).expected, plan, part) for plan, part in parts]
+        offers = [offer for offer in offers if offer[0] > 0.0]
         found: list[tuple[float, Deal]] = []
-        for part in self._parts(base, best):
-            offer = self._offer(part)
-            if offer.expected > 0.0:
-                asks = sorted((a for g in part for a in g.asks), key=lambda a: (a.order, a.node))
-                new = self._with(base, best, part)
-                rescued = tuple(sorted({*base.left} - new.unassigned))
-                worth = sum(g.worth for g in part)
-                found.append((-offer.expected, Deal(tuple(asks), worth, new, rescued)))
+        for k in _together([(gain, part) for gain, _, part in offers], self._room(base)):
+            gain, plan, part = offers[k]
+            asks = sorted((a for g in part for a in g.asks), key=lambda a: (a.order, a.node))
+            new = self._with(base, plan, part)
+            rescued = tuple(sorted({*base.left} - new.unassigned))
+            deal = Deal(tuple(asks), sum(g.worth for g in part), new, rescued)
+            found.append((-gain, deal))
         found.sort(key=lambda f: (f[0], f[1].asks[0].order))
         return Found(
-            self._with(base, best, []),
+            self._with(base, base, []),
             self.today.money - base.money,
             tuple(deal for _, deal in found),
         )
@@ -560,6 +683,44 @@ def _groups(c: Compiled, before: _Plan, after: _Plan) -> list[_Group]:
     return groups
 
 
+def _short(room: Sequence[int], part: Sequence[_Group]) -> int | None:
+    """What these changes together lack: a vehicle type, or its reload stops."""
+    for x, free in enumerate(room):
+        if sum(g.needs[x] for g in part) > free and any(g.needs[x] > 0 for g in part):
+            return x
+    return None
+
+
+def _together(offers: Sequence[tuple[float, Sequence[_Group]]], room: Sequence[int]) -> list[int]:
+    """Positions of the offers with the most gain that can be made in any combination."""
+    if len(offers) < 2:
+        return list(range(len(offers)))
+    from ortools.sat.python import cp_model
+
+    model = cp_model.CpModel()
+    take = [model.new_bool_var("") for _ in offers]
+    touching: dict[int, list[int]] = {}
+    for k, (_, part) in enumerate(offers):
+        for r in sorted({r for g in part for r in g.orders}):
+            touching.setdefault(r, []).append(k)
+    for ks in touching.values():
+        model.add_at_most_one(take[k] for k in ks)
+    for x, free in enumerate(room):
+        # A vehicle one deal sets free is not lent to another: that one may fail.
+        needs = [max(0, sum(g.needs[x] for g in part)) for _, part in offers]
+        if sum(needs) > free:
+            model.add(sum(n * var for n, var in zip(needs, take, strict=True)) <= free)
+    model.maximize(
+        sum(round(1000 * gain) * var for (gain, _), var in zip(offers, take, strict=True))
+    )
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = 1.0
+    if solver.solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return []
+    return [k for k, var in enumerate(take) if solver.value(var)]
+
+
 def _needs(c: Compiled, road: _Road) -> list[int]:
     """The vehicle and the reload stops one route uses."""
     out = [0] * (2 * c.n_types)
@@ -568,8 +729,11 @@ def _needs(c: Compiled, road: _Road) -> list[int]:
     return out
 
 
-def _column(road: _Road) -> _Column:
-    return _Column(road.t, road.nodes, road.asks, road.money)
+def _add(total: float, values: Iterable[float]) -> float:
+    """Plain summation in order: ``sum`` rounds differently from the kernel."""
+    for value in values:
+        total += value
+    return total
 
 
 def _pick(rng: SplitMix64, n: int) -> int:

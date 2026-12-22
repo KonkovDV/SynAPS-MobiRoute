@@ -18,6 +18,9 @@ use std::sync::Arc;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use rayon::prelude::*;
+
+mod bundles;
 
 const EPS: f64 = 1e-9;
 const TIME_EPS: f64 = 1e-6;
@@ -25,6 +28,7 @@ const LAZY_CHECKS: usize = 32;
 const MISSING: f64 = 1e15;
 
 /// Speed by time of day (Python `SpeedProfile`): `factors[k]` from `starts[k]`.
+#[derive(Clone)]
 struct Speed {
     starts: Vec<f64>,
     factors: Vec<f64>,
@@ -121,6 +125,25 @@ fn pick_min(a: f64, b: f64) -> f64 {
 }
 
 type Candidate = (f64, usize, usize);
+/// Tails, heads and weights of a constraint graph.
+type Arcs = (Vec<usize>, Vec<usize>, Vec<f64>);
+
+/// Where a route takes its driver's break (Python `Rest`): the gap and the
+/// minutes of a whole break or of its second part, the same of the first part.
+#[derive(Clone, Copy)]
+struct Rest {
+    gap: Option<usize>,
+    minutes: f64,
+    first: Option<usize>,
+    first_minutes: f64,
+}
+
+const NO_REST: Rest = Rest {
+    gap: None,
+    minutes: 0.0,
+    first: None,
+    first_minutes: 0.0,
+};
 
 /// Bellman-Ford over flat arc lists, `dist` holding 0 at the source and
 /// infinity elsewhere: `true` iff the graph has no negative cycle.
@@ -198,6 +221,7 @@ struct RouteState {
 }
 
 #[pyclass(module = "mobiroute_native")]
+#[derive(Clone)]
 pub struct VrpKernel {
     n: usize,
     dims: usize,
@@ -620,17 +644,9 @@ impl VrpKernel {
         duration <= self.max_dur[t] + EPS
     }
 
-    /// Bellman-Ford on the route's difference constraints (Python `exact_feasible`);
-    /// `rest_arc`/`first_arc` lengthen one travel constraint each by a rest.
-    fn exact_feasible(
-        &self,
-        t: usize,
-        nodes: &[usize],
-        rest_arc: Option<usize>,
-        rest: f64,
-        first_arc: Option<usize>,
-        first: f64,
-    ) -> bool {
+    /// Tails, heads and weights of the constraints on a fixed sequence (Python
+    /// `_route_graph`); `rests` lengthens the travel of the gaps with the break.
+    fn route_graph(&self, t: usize, nodes: &[usize], rests: Rest) -> Arcs {
         let (e, l, s) = (&self.e, &self.l, &self.s);
         let mut seq = Vec::with_capacity(nodes.len() + 2);
         seq.push(self.start[t]);
@@ -664,10 +680,10 @@ impl VrpKernel {
             let (a, b) = (seq[k], seq[k + 1]);
             tails.push(k + 1);
             heads.push(k);
-            if rest_arc == Some(k) {
-                weights.push(-(s[a] + self.tm(t, a, b) + rest));
-            } else if first_arc == Some(k) {
-                weights.push(-(s[a] + self.tm(t, a, b) + first));
+            if rests.gap == Some(k) {
+                weights.push(-(s[a] + self.tm(t, a, b) + rests.minutes));
+            } else if rests.first == Some(k) {
+                weights.push(-(s[a] + self.tm(t, a, b) + rests.first_minutes));
             } else {
                 weights.push(-(s[a] + self.tm(t, a, b)));
             }
@@ -692,7 +708,14 @@ impl VrpKernel {
             heads.push(last);
             weights.push(self.max_dur[t]);
         }
-        let mut dist = vec![f64::INFINITY; m + 1];
+        (tails, heads, weights)
+    }
+
+    /// Bellman-Ford on the route's difference constraints (Python `exact_feasible`).
+    fn exact_feasible(&self, t: usize, nodes: &[usize], rests: Rest) -> bool {
+        let z = nodes.len() + 2;
+        let (tails, heads, weights) = self.route_graph(t, nodes, rests);
+        let mut dist = vec![f64::INFINITY; z + 1];
         dist[z] = 0.0;
         no_negative_cycle(&tails, &heads, &weights, &mut dist)
     }
@@ -782,9 +805,22 @@ impl VrpKernel {
         if let Some(sp) = self.speed[t].as_ref() {
             return self.traffic_route_ok(sp, t, nodes);
         }
+        let mut legal = false;
+        self.rest_options(t, nodes, &mut |rests| {
+            legal = self.exact_feasible(t, nodes, rests);
+            legal
+        });
+        legal
+    }
+
+    /// Calls `visit` with every place the driver may take the break until it
+    /// says stop (Python `rest_options`); never if the driving limit is out of
+    /// reach.
+    fn rest_options(&self, t: usize, nodes: &[usize], visit: &mut dyn FnMut(Rest) -> bool) {
         let limit = self.brk_drive[t];
         if limit == f64::INFINITY {
-            return self.exact_feasible(t, nodes, None, 0.0, None, 0.0);
+            visit(NO_REST);
+            return;
         }
         let mut seq = Vec::with_capacity(nodes.len() + 2);
         seq.push(self.start[t]);
@@ -798,10 +834,11 @@ impl VrpKernel {
             total += leg;
         }
         if total <= limit + EPS {
-            return self.exact_feasible(t, nodes, None, 0.0, None, 0.0);
+            visit(NO_REST);
+            return;
         }
         if total > 2.0 * limit + EPS {
-            return false;
+            return;
         }
         let low = total - limit - EPS;
         let high = limit + EPS;
@@ -811,8 +848,12 @@ impl VrpKernel {
             let after = done + leg;
             if (low <= done && done <= high) || (low <= after && after <= high) {
                 admissible.push(k);
-                if self.exact_feasible(t, nodes, Some(k), self.brk_len[t], None, 0.0) {
-                    return true;
+                if visit(Rest {
+                    gap: Some(k),
+                    minutes: self.brk_len[t],
+                    ..NO_REST
+                }) {
+                    return;
                 }
             }
             done = after;
@@ -822,16 +863,20 @@ impl VrpKernel {
             // earlier gap: the driving counter resets only after the second.
             for &k in &admissible {
                 for first in 0..k {
-                    if self.exact_feasible(t, nodes, Some(k), part2, Some(first), part1) {
-                        return true;
+                    if visit(Rest {
+                        gap: Some(k),
+                        minutes: part2,
+                        first: Some(first),
+                        first_minutes: part1,
+                    }) {
+                        return;
                     }
                 }
             }
         }
-        false
     }
 
-    /// Extra driving of inserting `p`/`d` at `i`/`j` (Python `_drive_delta`).
+    /// Extra driving of inserting `p`/`d` at `i`/`j` (Python `drive_delta`).
     fn drive_delta(&self, st: &RouteState, p: i64, d: i64, i: usize, j: usize) -> f64 {
         let t = st.t;
         let seq = &st.seq;
@@ -1112,17 +1157,34 @@ impl VrpKernel {
         }
     }
 
-    fn best_insertion_state(&self, st: &RouteState, r: usize) -> Option<Candidate> {
+    /// What request `r` adds to the route wherever it goes (Python `_flat_cost`).
+    fn flat_cost(&self, st: &RouteState, r: usize) -> f64 {
         let t = st.t;
-        if !self.allowed[r * self.n_types + t] {
-            return None;
-        }
         let (p, d) = (self.pick[r], self.deliv[r]);
-        let rests = self.brk_drive[t] < f64::INFINITY;
-        let timed = self.speed[t].is_some();
-        let lazy =
-            (self.has_ride && (st.has_ride || self.max_ride[r] < f64::INFINITY)) || rests || timed;
-        let check_dur = !lazy && self.max_dur[t] < f64::INFINITY;
+        let sp = if p >= 0 { self.s[p as usize] } else { 0.0 };
+        let sd = if d >= 0 { self.s[d as usize] } else { 0.0 };
+        let mut extra = self.svc_rate[t] * (sp + sd);
+        if st.nodes.is_empty() {
+            // An unused vehicle costs nothing, so the first order pays the whole
+            // route: the start -> end leg every candidate subtracts is added back.
+            extra += self.open_cost[t];
+            extra += self.cs(t, st.seq[0], st.seq[1]);
+        }
+        extra
+    }
+
+    /// Places for `r` that loads and windows allow: all of them in `out` if
+    /// `lazy`, else the cheapest one returned.
+    fn scan(
+        &self,
+        st: &RouteState,
+        r: usize,
+        check_dur: bool,
+        lazy: bool,
+        out: &mut Vec<Candidate>,
+    ) -> Option<Candidate> {
+        let t = st.t;
+        let (p, d) = (self.pick[r], self.deliv[r]);
         // The per-position vector is read only by pairs and by trips cut at
         // reloads; a single stop on a plain route needs just its bounds.
         let fits = if (p >= 0 && d >= 0) || st.trip_start.is_some() {
@@ -1130,18 +1192,8 @@ impl VrpKernel {
         } else {
             Vec::new()
         };
-        let m = st.seq.len() - 2;
-        let sp = if p >= 0 { self.s[p as usize] } else { 0.0 };
-        let sd = if d >= 0 { self.s[d as usize] } else { 0.0 };
-        let mut extra = self.svc_rate[t] * (sp + sd);
-        if m == 0 {
-            // An unused vehicle costs nothing, so the first order pays the whole
-            // route: the start -> end leg every candidate subtracts is added back.
-            extra += self.open_cost[t];
-            extra += self.cs(t, st.seq[0], st.seq[1]);
-        }
-        let mut out: Vec<Candidate> = Vec::new();
-        let best = if let Some(sp) = self.speed[t].as_ref() {
+        let extra = self.flat_cost(st, r);
+        if let Some(sp) = self.speed[t].as_ref() {
             let positions: Vec<usize> = if p >= 0 && d >= 0 {
                 Vec::new()
             } else if st.trip_start.is_some() {
@@ -1150,26 +1202,26 @@ impl VrpKernel {
                 let (lo, hi) = self.single_bounds(st, r, d >= 0);
                 (lo..hi).collect()
             };
-            self.traffic_candidates(sp, st, r, &fits, extra, &positions, &mut out);
+            self.traffic_candidates(sp, st, r, &fits, extra, &positions, out);
             None
         } else if p >= 0 && d >= 0 {
             self.pair_candidates(
-                st, p as usize, d as usize, &fits, extra, check_dur, lazy, &mut out,
-            )
-        } else if d >= 0 {
-            self.single_candidates(
-                st, d as usize, r, &fits, extra, check_dur, lazy, true, &mut out,
+                st, p as usize, d as usize, &fits, extra, check_dur, lazy, out,
             )
         } else {
-            self.single_candidates(
-                st, p as usize, r, &fits, extra, check_dur, lazy, false, &mut out,
-            )
-        };
-        if !lazy {
-            return best;
+            let u = if d >= 0 { d } else { p } as usize;
+            self.single_candidates(st, u, r, &fits, extra, check_dur, lazy, d >= 0, out)
         }
-        if rests {
+    }
+
+    /// Every place for `r` that loads, windows and the driving limit allow,
+    /// cheapest first (Python `insertions`).
+    fn insertions(&self, st: &RouteState, r: usize, out: &mut Vec<Candidate>) {
+        let t = st.t;
+        self.scan(st, r, false, true, out);
+        if self.brk_drive[t] < f64::INFINITY {
             let room = 2.0 * self.brk_drive[t] - st.drive + EPS;
+            let (p, d) = (self.pick[r], self.deliv[r]);
             out.retain(|cand| self.drive_delta(st, p, d, cand.1, cand.2) <= room);
         }
         out.sort_by(|a, b| {
@@ -1178,6 +1230,22 @@ impl VrpKernel {
                 .then(a.1.cmp(&b.1))
                 .then(a.2.cmp(&b.2))
         });
+    }
+
+    fn best_insertion_state(&self, st: &RouteState, r: usize) -> Option<Candidate> {
+        let t = st.t;
+        if !self.allowed[r * self.n_types + t] {
+            return None;
+        }
+        let rests = self.brk_drive[t] < f64::INFINITY;
+        let timed = self.speed[t].is_some();
+        let lazy =
+            (self.has_ride && (st.has_ride || self.max_ride[r] < f64::INFINITY)) || rests || timed;
+        let mut out: Vec<Candidate> = Vec::new();
+        if !lazy {
+            return self.scan(st, r, self.max_dur[t] < f64::INFINITY, false, &mut out);
+        }
+        self.insertions(st, r, &mut out);
         for cand in out.iter().take(LAZY_CHECKS) {
             let nodes = self.apply(&st.nodes, r, cand.1, cand.2);
             if self.route_exact(t, &nodes) {
@@ -1682,6 +1750,68 @@ impl VrpKernel {
             return Err(PyValueError::new_err("VRP_KERNEL_REQUEST_OUT_OF_RANGE"));
         }
         Ok(py.detach(|| self.eject_inner(&routes, v, &penalty)))
+    }
+
+    /// Destroy and repair in which orders may leave their windows at a price,
+    /// one search per seed, side by side. Returns the routes of the plans each
+    /// of them accepted and which of them make its best plan. Mirrors
+    /// `BundleSearch._explore`; the caller keeps traffic and paid waiting to
+    /// the Python reference.
+    fn explore(
+        &self,
+        py: Python<'_>,
+        roads: Vec<(usize, Vec<usize>, Vec<bundles::Ask>)>,
+        left: Vec<usize>,
+        terms: bundles::Terms,
+        rounds: usize,
+        heat: f64,
+        cooling: f64,
+        seeds: Vec<u64>,
+    ) -> PyResult<Vec<bundles::Seen>> {
+        let n_req = self.pick.len();
+        let bad = |what: &str| PyValueError::new_err(format!("VRP_KERNEL_SHAPE:{what}"));
+        if self.speed.iter().any(Option::is_some) {
+            return Err(bad("traffic"));
+        }
+        for (t, nodes, asks) in &roads {
+            self.check_route(*t, nodes)?;
+            if asks.iter().any(|a| a.order >= n_req || a.node >= self.n) {
+                return Err(bad("asks"));
+            }
+        }
+        if terms.penalty.len() != n_req || terms.never.len() != n_req || terms.near.len() != n_req {
+            return Err(bad("orders"));
+        }
+        if left
+            .iter()
+            .chain(terms.near.iter().flatten())
+            .any(|&r| r >= n_req)
+        {
+            return Err(PyValueError::new_err("VRP_KERNEL_REQUEST_OUT_OF_RANGE"));
+        }
+        if terms.reload_nodes.len() != self.n_types
+            || terms.max_reloads.len() != self.n_types
+            || terms.reload_nodes.iter().flatten().any(|&n| n >= self.n)
+        {
+            return Err(bad("reloads"));
+        }
+        if !(terms.grid > 0.0 && terms.width >= 0.0 && terms.hours.0 <= terms.hours.1) {
+            return Err(bad("hours"));
+        }
+        Ok(py.detach(|| {
+            seeds
+                .par_iter()
+                .map(|&seed| {
+                    bundles::Search::new(self, &terms, seed).run(
+                        roads.clone(),
+                        left.clone(),
+                        rounds,
+                        heat,
+                        cooling,
+                    )
+                })
+                .collect()
+        }))
     }
 
     /// Exact timing feasibility of a fixed sequence (ride and shift limits included).

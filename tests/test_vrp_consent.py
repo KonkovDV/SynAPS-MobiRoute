@@ -8,7 +8,7 @@ import random
 
 import pytest
 
-from mobiroute.vrp.consent import Answer, Consent
+from mobiroute.vrp.consent import SURE, Answer, Consent
 
 
 def gain(c: Consent, worth: float, minutes: list[float], discounts: list[float]) -> float:
@@ -38,11 +38,35 @@ def test_no_other_discounts_bring_more() -> None:
         assert offer.keeps + sum(offer.discounts) == pytest.approx(worth)
         best = gain(c, worth, minutes, list(offer.discounts))
         assert best == pytest.approx(offer.keeps * offer.chance)
+        most = [-c.wants(m) * math.log(1.0 - SURE) for m in minutes]
         for _ in range(100):
-            other = [max(0.0, x * rng.uniform(0.5, 1.5)) for x in offer.discounts]
+            other = [
+                min(top, max(0.0, x * rng.uniform(0.5, 1.5)))
+                for x, top in zip(offer.discounts, most, strict=True)
+            ]
             assert gain(c, worth, minutes, other) <= best + 1e-9
-            other = [rng.uniform(0, worth / len(minutes)) for _ in minutes]
+            other = [min(top, rng.uniform(0, worth / len(minutes))) for top in most]
             assert gain(c, worth, minutes, other) <= best + 1e-9
+
+
+def test_no_stake_buys_the_last_percent_of_certainty() -> None:
+    c = Consent(per_ask=100.0, per_hour=0.0)
+    for worth in (1e4, 1e9):
+        offer = c.offer(worth, [30.0, 30.0])
+        assert offer.chances == pytest.approx((SURE, SURE))
+        assert offer.discounts[0] == pytest.approx(299.57, abs=0.01)
+
+
+def test_rounded_offers_say_what_they_are_worth() -> None:
+    for c, worth, minutes in deals(60):
+        exact, offer = c.offer(worth, minutes), c.offer(worth, minutes, tick=10.0)
+        for x, y in zip(offer.discounts, exact.discounts, strict=True):
+            assert x % 10.0 == 0.0 and (x <= y < x + 10.0 or (y < x == 10.0))
+        assert offer.keeps + sum(offer.discounts) == pytest.approx(worth)
+        # Without the calls, which cost the same either way in the same order.
+        fewer = gain(c, worth, minutes, list(offer.discounts))
+        assert fewer == pytest.approx(offer.keeps * offer.chance)
+        assert fewer <= exact.keeps * exact.chance + 1e-9
 
 
 def test_offers_stay_the_best_ones_as_customers_agree() -> None:
@@ -69,14 +93,15 @@ def test_the_least_likely_customer_is_asked_first() -> None:
 
 
 def test_what_an_ask_takes_is_the_first_order_change_of_the_gain() -> None:
-    # A deal that keeps z loses an ask's discount and the refusals; to first
-    # order in the size of the ask, that is what `takes` says.
-    for size in (0.1, 1.0):
+    # A deal that keeps z loses the discount of one more ask and the share of z
+    # its refusals take, if everybody else agrees; the others' own discounts
+    # change a little too, unless they are at their limit.
+    for size, error in ((0.1, 1e-9), (100.0, 1e-9), (400.0, 0.02), (1000.0, 0.06)):
         c = Consent(per_ask=size, per_hour=0.0, call=0.0)
         worth, minutes = 5000.0, [30.0, 30.0]
         one, two = c.offer(worth, minutes[:1]), c.offer(worth, minutes)
-        lost = one.expected - two.expected
-        assert lost == pytest.approx(c.takes(30.0, two.keeps), rel=0.01)
+        lost = (one.expected - two.expected) / one.chance
+        assert lost == pytest.approx(c.takes(30.0, two.keeps), rel=error)
 
 
 def test_a_deal_worth_nothing_offers_nothing() -> None:

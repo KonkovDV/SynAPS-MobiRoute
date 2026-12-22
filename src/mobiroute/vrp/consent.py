@@ -20,7 +20,11 @@ concave and its derivatives vanish where :math:`F_i'/F_i = 1/z`, that is
 The left side of the last equation grows with :math:`z`, so there is one
 solution, found by bisection. The offers can be named in advance: once some
 customers have agreed, the best offers to the others are the same ones,
-because what is left of :math:`W` is :math:`z` and their own discounts.
+because what is left of :math:`W` is :math:`z` and their own discounts. No
+offer buys more than ``SURE`` certainty, however large the stake: the tail of
+the model is a guess, and an order that has to be served would pay anything
+for the last percent. The left side then has :math:`\\min(x_i, x_{SURE})` in
+place of :math:`x_i` and still grows with :math:`z`.
 
 **Calls.** Nothing is paid unless all agree, so the calls stop at the first
 refusal. With calls of equal cost the fewest are wasted if the customer least
@@ -42,6 +46,8 @@ from dataclasses import dataclass, replace
 #: How far one round of answers may move the averages: standard deviation of
 #: the logarithm of their scale before anything has been heard.
 PRIOR = 1.0
+#: No offer buys more certainty of a yes than this.
+SURE = 0.95
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,13 +107,21 @@ class Consent:
         deal that everybody agrees to.
         """
         m = self.wants(minutes)
-        return m * math.log1p(stake / m) + stake * m / (stake + m) + self.call
+        return _best(stake, m) + stake * max(m / (stake + m), 1.0 - SURE) + self.call
 
-    def offer(self, worth: float, minutes: Sequence[float]) -> Offer:
-        """The best discounts for a deal of this worth, and what to expect of it."""
+    def offer(self, worth: float, minutes: Sequence[float], *, tick: float = 0.0) -> Offer:
+        """The best discounts for a deal of this worth, and what to expect of it.
+
+        ``tick`` rounds every discount down to a multiple of itself (at least
+        one); the chances and the expected gain are those of the rounded ones.
+        """
         means = [self.wants(m) for m in minutes]
         keeps = _margin(worth, means)
-        chances = tuple(keeps / (keeps + m) for m in means)
+        discounts = tuple(_best(keeps, m) for m in means)
+        if tick > 0.0:
+            discounts = tuple(max(1, math.floor(x / tick + 1e-9)) * tick for x in discounts)
+            keeps = worth - sum(discounts)
+        chances = tuple(-math.expm1(-x / m) for x, m in zip(discounts, means, strict=True))
         order = tuple(sorted(range(len(means)), key=lambda k: (chances[k], k)))
         calls = 0.0
         asked = 1.0
@@ -115,7 +129,7 @@ class Consent:
             calls += asked
             asked *= chances[k]
         return Offer(
-            discounts=tuple(m * math.log1p(keeps / m) for m in means),
+            discounts=discounts,
             chances=chances,
             keeps=keeps,
             order=order,
@@ -150,8 +164,13 @@ class Consent:
         return replace(self, per_ask=self.per_ask * factor, per_hour=self.per_hour * factor)
 
 
+def _best(keeps: float, m: float) -> float:
+    """The best discount for a customer who wants ``m`` on average, if ``keeps`` is at stake."""
+    return m * min(math.log1p(keeps / m), -math.log1p(-SURE))
+
+
 def _margin(worth: float, means: Sequence[float]) -> float:
-    """The root ``z`` of ``z + sum(m * ln(1 + z / m)) = worth``."""
+    """What is left once every customer gets the best discount: a root, by bisection."""
     if worth <= 0.0:
         return 0.0
     lo, hi = 0.0, worth
@@ -159,7 +178,7 @@ def _margin(worth: float, means: Sequence[float]) -> float:
         z = (lo + hi) / 2.0
         if z in (lo, hi):
             break
-        if z + sum(m * math.log1p(z / m) for m in means) < worth:
+        if z + sum(_best(z, m) for m in means) < worth:
             lo = z
         else:
             hi = z
